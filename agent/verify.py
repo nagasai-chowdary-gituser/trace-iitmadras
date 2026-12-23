@@ -1,21 +1,12 @@
 """Checks a submitted diagnosis against the evidence that was really collected."""
-import re
-
-from agent.evidence import parse_time
-
-
-def _times(text):
-    found = set()
-    for m in re.findall(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?", text):
-        found.add(parse_time(m).replace(microsecond=0))
-    return found
+from agent.evidence import parse_time, squash, times_in
 
 
 def _shows_change_at(content, ref, at):
     """True if the evidence shows this change with this time, on the same line or just below it."""
     lines = content.splitlines()
-    return any(at in _times("\n".join(lines[n:n + 4 if line.startswith("commit ") else n + 1]))
-               for n, line in enumerate(lines) if ref in line)
+    return any(at in times_in("\n".join(lines[n:n + 4 if f"commit {ref}" in line else n + 1]))
+               for n, line in enumerate(lines) if squash(ref) in squash(line))
 
 
 def _timeline(diagnosis, evidence, problems):
@@ -32,7 +23,7 @@ def _timeline(diagnosis, evidence, problems):
             problems.append(f"{where}: {time!r} is not an ISO 8601 time")
         elif not item:
             problems.append(f"{where}: {evidence_id} does not exist")
-        elif at.replace(microsecond=0) not in _times(item["content"]):
+        elif at.replace(microsecond=0) not in times_in(item["content"]):
             problems.append(f"{where}: {time} does not appear in {evidence_id}")
         else:
             return at.replace(microsecond=0)
@@ -95,7 +86,7 @@ def check(diagnosis, evidence, has_triage, has_hypotheses):
         problems.append("root_cause: cite direct evidence, not only lineage or failed lookups")
     if root["change_ref"]:
         cited = {c["id"] for c in root["evidence"]} | {c["id"] for s in diagnosis["causal_chain"] for c in s["evidence"]}
-        if not any(root["change_ref"] in evidence.items[i]["content"] for i in cited if i in evidence.items):
+        if not any(evidence.contains(i, root["change_ref"]) for i in cited if i in evidence.items):
             problems.append(f"root_cause: change_ref {root['change_ref']} is not in the cited evidence")
     if settled and not diagnosis["causal_chain"]:
         problems.append("causal_chain is empty")
@@ -113,3 +104,14 @@ def check(diagnosis, evidence, has_triage, has_hypotheses):
         if h["status"] != "open" and not h["evidence_ids"]:
             problems.append(f"hypotheses: {h['statement'][:60]!r} is {h['status']} without evidence")
     return problems
+
+
+def salvage(diagnosis, evidence):
+    """Keep only the parts of a rejected diagnosis whose citations are real. Used when time runs out."""
+    def real(cites):
+        return bool(cites) and all(evidence.contains(c["id"], c["quote"]) and len(c["quote"].strip()) >= 4 for c in cites)
+
+    return {"causal_chain": [s for s in diagnosis["causal_chain"] if real(s["evidence"])],
+            "downstream_impact": [i for i in diagnosis["downstream_impact"] if real(i["evidence"])],
+            "hypotheses": [{**h, "status": "open", "evidence_ids": [i for i in h["evidence_ids"] if i in evidence.items]}
+                           for h in diagnosis["hypotheses"]]}

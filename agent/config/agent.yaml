@@ -13,6 +13,15 @@ platform:
     job_column: job
     status_column: status
     time_column: started_at
+  database_changes:                    # optional audit of schema and permission changes
+    table: ops.ddl_audit
+    time_column: at
+    user_column: db_user
+    statement_column: statement
+
+replay:
+  url: http://sandbox:5000             # optional; an isolated copy, never the platform itself
+  seconds: 120
 
 watcher:
   every_seconds: 3
@@ -28,10 +37,12 @@ watcher:
   max_incidents_per_hour: 12
 
 limits:
-  tool_calls: 30
-  total_tokens: 400000
-  model_turns: 24
-  seconds: 420
+  tool_calls: 40
+  doubter_tool_calls: 10
+  rounds: 3               # first diagnosis plus at most two new attempts after a successful objection
+  total_tokens: 600000
+  model_turns: 40
+  seconds: 600
   evidence_chars: 6000
   sql_rows: 40
   submit_attempts: 4

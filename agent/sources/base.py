@@ -44,3 +44,10 @@ class Source:
 
     def lineage(self):
         self._missing("lineage")
+
+    def replay_plan(self, change_ref):
+        return None
+
+    def notes(self):
+        """Anything the investigator should know about how this source works."""
+        return ""

@@ -1,0 +1,9 @@
+name: meter-readings-load
+region: europe-west1
+schedule: "0 * * * *"
+service_account: etl-loader@acme-analytics.iam.gserviceaccount.com
+source: gs://acme-meter-landing/hourly/
+target: acme-analytics.energy_raw.meter_readings
+write_disposition: WRITE_APPEND
+max_retries: 3
+api_token: "tok-9f8e7d6c5b4a39281706"

@@ -56,16 +56,28 @@ def seed_repo():
         git("commit", "-m", message, when=now - timedelta(days=days))
 
 
+def create_roles(conn):
+    for role, pw in [(r, os.environ["DB_SERVICE_PASSWORD"]) for r in SERVICE_ROLES] + [
+            ("agent_ro", os.environ["AGENT_DB_PASSWORD"])]:
+        conn.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(sql.Identifier(role), sql.Literal(pw)))
+    conn.execute("ALTER ROLE agent_ro SET default_transaction_read_only = on")
+    conn.execute("ALTER ROLE agent_ro SET statement_timeout = '5s'")
+
+
+def empty_database(name):
+    """Drop and create the database and its roles."""
+    with admin_conn(dbname="postgres", autocommit=True) as conn:
+        conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+        for role in [*SERVICE_ROLES, "agent_ro"]:
+            conn.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+
+
 def seed_database():
     with admin_conn(autocommit=True) as conn:
         if conn.execute("SELECT to_regclass('ops.job_runs')").fetchone()[0]:
             return
-        for role, pw in [(r, os.environ["DB_SERVICE_PASSWORD"]) for r in SERVICE_ROLES] + [
-                ("agent_ro", os.environ["AGENT_DB_PASSWORD"])]:
-            conn.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
-                sql.Identifier(role), sql.Literal(pw)))
-        conn.execute("ALTER ROLE agent_ro SET default_transaction_read_only = on")
-        conn.execute("ALTER ROLE agent_ro SET statement_timeout = '5s'")
+        create_roles(conn)
     apply_migrations()
     with admin_conn() as conn:
         script = (Path(__file__).parent / "backfill.sql").read_text()
@@ -81,12 +93,7 @@ def _empty(folder):
 def rebuild():
     """Throw away the database, logs and Git history, then create them again. No earlier event survives."""
     with cycle_lock():
-        name = os.environ["DB_NAME"]
-        with admin_conn(dbname="postgres", autocommit=True) as conn:
-            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
-            for role in [*SERVICE_ROLES, "agent_ro"]:
-                conn.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
-            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+        empty_database(os.environ["DB_NAME"])
         _empty(REPO)
         _empty(LOG_DIR)
         seed_repo()

@@ -1,0 +1,7 @@
+traffic_api:
+  url: http://traffic-api.internal/v2/times
+  timeout_ms: 50
+  retries: 0
+planner:
+  vehicles: 140
+  cycle_seconds: 60

@@ -12,6 +12,7 @@ import traceback
 from collections import deque
 from pathlib import Path
 
+import psycopg
 import yaml
 from psycopg import sql
 
@@ -25,8 +26,18 @@ CONFIG = Path(__file__).parent / "config" / "agent.yaml"
 RECENT_ROWS, HISTORY_ROWS = 30, 3000
 
 
+HARD = ("log_error", "job_status", "connectivity")  # something stopped working, as opposed to looking unusual
+
+
+def signature(text):
+    """An error message without its changing parts, so repeats are recognised."""
+    text = re.sub(r"^\S*\d{4}-\d\d-\d\d\S*\s*", "", text)
+    return re.sub(r"\s+", " ", re.sub(r"\b[\w-]*\d[\w.:-]*", "#", text))[:120]
+
+
 def symptom(source, entity, text, observed, usual=None):
-    return {"key": f"{source}:{entity}:{text.split(' (')[0]}", "source": source, "entity": entity,
+    detail = signature(observed) if source == "log_error" else text
+    return {"key": f"{source}:{entity}:{detail}", "source": source, "entity": entity,
             "symptom": text, "observed": observed, "usual": usual}
 
 
@@ -100,7 +111,8 @@ class LogTail:
             self.offsets[path] = start + len(data)
             for line in data.decode("utf-8", "replace").splitlines():
                 if self.error.search(line[:200]):
-                    found[path.stem] = symptom("log_error", path.stem, "error in the log", line[:500])
+                    item = symptom("log_error", path.stem, "error in the log", line[:500])
+                    found[item["key"]] = item
         return list(found.values())
 
 
@@ -116,6 +128,7 @@ class Watcher:
         self.tail = LogTail(config["platform"]["logs"], self.rules["error_levels"])
         self.incidents, self.database, self.interval = [], None, 60
         self.started, self.failures, self.running = time.time(), 0, None
+        self.watching = {}
         self.generation, self.queue, self.recent = 0, queue.Queue(), deque()
         try:
             saved = json.loads(self.state_file.read_text())
@@ -133,7 +146,9 @@ class Watcher:
         print(json.dumps(line, ensure_ascii=False), flush=True)
 
     def save(self):
-        write_atomic(self.state_file, {"database": self.database, "incidents": self.incidents})
+        write_atomic(self.state_file, {
+            "database": self.database, "incidents": self.incidents, "running": self.running, "looked_at": now(),
+            "watching": self.watching})
 
     # --- looking ------------------------------------------------------------
     def look(self):
@@ -152,8 +167,16 @@ class Watcher:
             jobs, self.interval = check_jobs([{"job": r[0], "status": str(r[1]), "at": r[2], "counts": dict(zip(counts, r[3:]))}
                                               for r in rows if r[2]], self.rules, clock, warm)
             found += jobs
-            for table, (stamp, nullable) in self._tables(conn).items():
-                found += self._table(conn, table, stamp, nullable, clock, warm)
+            tables = self._tables(conn)
+            self.watching = {"jobs": sorted({r[0] for r in rows}), "tables": sorted(".".join(t) for t in tables),
+                             "logs": sorted(p.name for p in self.tail.offsets), "every_seconds": self.rules["every_seconds"],
+                             "job_interval_seconds": round(self.interval)}
+            for table, (stamp, nullable) in tables.items():
+                try:
+                    with conn.transaction():
+                        found += self._table(conn, table, stamp, nullable, clock, warm)
+                except psycopg.Error as exc:  # for example a column renamed a moment ago; the next look will see it
+                    print(f"skipped {'.'.join(table)}: {type(exc).__name__}", flush=True)
         # Log errors come first because they carry the most telling description of the symptom.
         return self.tail.poll() + found
 
@@ -175,11 +198,11 @@ class Watcher:
         picks = [sql.SQL("count(*) FILTER (WHERE _n <= {k} AND {c} IS NULL), count(*) FILTER (WHERE _n > {k} AND {c} IS NULL)")
                  .format(k=RECENT_ROWS, c=sql.Identifier(c)) for c in nullable]
         row = conn.execute(sql.SQL(
-            "WITH t AS (SELECT *, row_number() OVER (ORDER BY {at} DESC) AS _n, {at} - lead({at}) OVER (ORDER BY {at} DESC) AS _gap "
+            "WITH t AS (SELECT {cols}row_number() OVER (ORDER BY {at} DESC) AS _n, {at} - lead({at}) OVER (ORDER BY {at} DESC) AS _gap "
             "FROM {t} ORDER BY {at} DESC LIMIT {limit}) "
             "SELECT max({at}), (SELECT extract(epoch FROM _gap) FROM t WHERE _gap IS NOT NULL ORDER BY _gap DESC OFFSET 2 LIMIT 1), "
             "count(*) FILTER (WHERE _n <= {k}), count(*) FILTER (WHERE _n > {k}){picks} FROM t").format(
-                at=at, t=ident, limit=HISTORY_ROWS, k=RECENT_ROWS,
+                at=at, t=ident, cols=sql.SQL("").join(sql.SQL("{}, ").format(sql.Identifier(c)) for c in nullable), limit=HISTORY_ROWS, k=RECENT_ROWS,
                 picks=sql.SQL("").join(sql.SQL(", ") + p for p in picks))).fetchone()
         latest, gap, recent, earlier, *nulls = row
         found = check_nulls(name, {c: (recent, nulls[2 * i], earlier, nulls[2 * i + 1]) for i, c in enumerate(nullable)}, self.rules)
@@ -203,23 +226,33 @@ class Watcher:
         self.save()
 
     # --- deciding -------------------------------------------------------------
-    def related(self, a, b, lineage):
-        first, second = (lineage.find(a), lineage.find(b)) if lineage else (None, None)
-        if not first or not second:
-            return True  # nothing shows they are separate, so do not raise a second alert
-        return first == second or any(second in {n for n, _ in lineage.reach(first, d)} for d in ("upstream", "downstream"))
+    def belongs(self, item, incident, lineage, clock):
+        """Is this new symptom part of an incident that is already open?
+
+        Connected parts of the pipeline fail together, within a run or two. A part that kept working through that time
+        and then stops with an error of its own has a new problem. Slow side effects, such as stale data, still join.
+        """
+        connected = False
+        for entity in incident["entities"]:
+            first, second = (lineage.find(item["entity"]), lineage.find(entity)) if lineage else (None, None)
+            if not first or not second or first == second or any(
+                    second in {n for n, _ in lineage.reach(first, d)} for d in ("upstream", "downstream")):
+                connected = True
+        settled = clock - incident["opened"] > 2 * self.interval + 10
+        return connected and not (settled and item["source"] in HARD)
 
     def handle(self, symptoms):
         """One open incident per connected problem. Repeats and side effects join it."""
         clock, fresh = time.time(), []
+        symptoms = [self.masker.data(s) for s in symptoms]
         try:
             lineage = self.source.lineage() if symptoms else None
         except Exception:
             lineage = None
         for s in symptoms:
-            home = next((i for i in self.incidents if s["key"] in i["keys"]), None)
+            home = next((i for i in reversed(self.incidents) if s["key"] in i["keys"]), None)
             if not home:
-                home = next((i for i in self.incidents if any(self.related(s["entity"], e, lineage) for e in i["entities"])), None)
+                home = next((i for i in self.incidents if self.belongs(s, i, lineage, clock)), None)
                 public = {k: v for k, v in s.items() if k != "key" and v is not None}
                 if home:
                     home["keys"].append(s["key"])
@@ -229,7 +262,7 @@ class Watcher:
                 else:
                     stamp = now()
                     name = re.sub(r"[^A-Za-z0-9]+", "-", s["entity"])
-                    home = {"keys": [s["key"]], "investigated": False, "signal": {
+                    home = {"keys": [s["key"]], "opened": clock, "investigated": False, "signal": {
                         "id": f"{name}-{stamp[:19].replace('-', '').replace(':', '').replace('T', '-')}",
                         "detected_at": stamp, "detected_by": "watcher", **public}}
                     self.incidents.append(home)
@@ -245,7 +278,8 @@ class Watcher:
                 self.say("hourly limit reached, not investigated", incident=incident["signal"]["id"])
                 continue
             self.recent.append(clock)
-            self.say("waking the agent", incident=incident["signal"]["id"])
+            waiting = self.running or self.queue.qsize()
+            self.say("queued, the agent is busy" if waiting else "waking the agent", incident=incident["signal"]["id"])
             self.queue.put((self.generation, incident))
         quiet = max(30, 2.5 * self.interval)
         for incident in [i for i in self.incidents if i["investigated"] and clock - i["last_seen"] > quiet]:

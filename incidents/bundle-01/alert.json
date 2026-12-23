@@ -1,0 +1,6 @@
+{
+ "source": "freshness monitor",
+ "component": "energy_raw.meter_readings",
+ "fired_at": "2026-11-17T09:05:00Z",
+ "symptom": "table has not been updated for more than 2 hours"
+}

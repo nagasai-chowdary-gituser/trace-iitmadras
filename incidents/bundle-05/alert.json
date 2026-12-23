@@ -1,0 +1,5 @@
+{
+ "service": "route-planner",
+ "symptom": "fallback travel times in use for 15 minutes",
+ "at": "2026-12-01T14:50:00Z"
+}

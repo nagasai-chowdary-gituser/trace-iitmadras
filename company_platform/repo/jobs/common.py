@@ -18,6 +18,10 @@ def load_config():
     return yaml.safe_load((ROOT / "config" / "platform.yaml").read_text())
 
 
+def load_calendar():
+    return yaml.safe_load((ROOT / "config" / "calendar.yaml").read_text())
+
+
 def code_version():
     return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
                           capture_output=True, text=True).stdout.strip()

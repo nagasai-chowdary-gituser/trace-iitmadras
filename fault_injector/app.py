@@ -35,7 +35,7 @@ def health():
 
 @app.get("/faults")
 def faults():
-    return [{"key": f.key, "label": f.label, "active": f.active()} for f in FAULTS.values()]
+    return [{"key": f.key, "label": f.label, "detail": f.detail, "active": f.active()} for f in FAULTS.values()]
 
 
 @app.post("/reset")

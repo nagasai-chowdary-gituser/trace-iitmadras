@@ -1,19 +1,19 @@
 """Read-only view of a running platform: mounted logs and repo, plus a SELECT-only database user."""
 import os
 import re
-import subprocess
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 import psycopg
 from psycopg import sql as pgsql
 
-from agent.evidence import parse_time
+from agent.evidence import TIME, parse_time, squash
 from agent.lineage import Lineage
 from agent.sources.base import Source, Unavailable
+from agent.sources.files import FileTree, matcher, pick_lines
 
 READ_ONLY_SQL = re.compile(r"^\s*(?:select|with|explain|show|table|values)\b", re.I)
-TEXT_LIMIT = 400_000
+COMMIT = re.compile(r"[0-9a-fA-F]{4,40}")
 
 
 def show(value):
@@ -24,16 +24,19 @@ def show(value):
     return "NULL" if value is None else str(value)
 
 
-def matcher(pattern):
-    if not pattern:
-        return lambda line: True
-    try:
-        return re.compile(pattern[:300], re.I).search
-    except re.error:
-        return lambda line: pattern.lower() in line.lower()
+def one_statement(query):
+    query = query.strip().rstrip(";")
+    if not READ_ONLY_SQL.match(query) or ";" in re.sub(r"'(?:[^']|'')*'", "", query):
+        raise ValueError("only one read-only statement (SELECT, WITH, EXPLAIN, SHOW) is allowed")
+    return query
 
 
-class LiveSource(Source):
+def as_table(names, rows, cap):
+    lines = [" | ".join(names), *(" | ".join(show(v) for v in row) for row in rows[:cap])]
+    return "\n".join([*lines, f"({min(len(rows), cap)} rows{', more were cut off' if len(rows) > cap else ''})"])
+
+
+class LiveSource(FileTree, Source):
     name = "live platform"
 
     def __init__(self, config, masker, limits):
@@ -42,19 +45,19 @@ class LiveSource(Source):
         self.logs_dir = Path(config["logs"]).resolve()
 
     def availability(self):
-        database = True
         try:
             self._query("SELECT 1")
+            database = True
         except Exception:
             database = False
-        git = (self.repo / ".git").exists()
         return {"logs": any(self.logs_dir.glob("*.log")), "job history": database and bool(self.config.get("job_history")),
-                "SQL": database, "schema": database, "code and config": self.repo.exists(), "change history": git,
+                "SQL": database, "schema": database, "code and config": self.repo.exists(),
+                "change history": (self.repo / ".git").exists(),
                 "lineage": (self.repo / (self.config.get("lineage_file") or "?")).is_file()}
 
     # --- logs -----------------------------------------------------------------
     def search_logs(self, pattern=None, level=None, service=None, since=None, until=None, order="newest", limit=60):
-        match, start, stop, hits = matcher(pattern), parse_time(since), parse_time(until), []
+        match, hits = matcher(pattern), []
         files = sorted(self.logs_dir.rglob("*.log"))
         for path in files:
             if service and service.lower() not in path.stem.lower():
@@ -62,20 +65,11 @@ class LiveSource(Source):
             with open(path, encoding="utf-8", errors="replace") as fh:
                 for number, line in enumerate(fh, 1):
                     line = line.rstrip("\n")
-                    if level and not re.search(rf"\b{re.escape(level)}\b", line, re.I):
+                    if (level and not re.search(rf"\b{re.escape(level)}\b", line, re.I)) or not match(line):
                         continue
-                    if not match(line):
-                        continue
-                    stamp = re.match(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?", line)
-                    at = parse_time(stamp[0]) if stamp else None
-                    if at and ((start and at < start) or (stop and at > stop)):
-                        continue
-                    hits.append((stamp[0] if stamp else "", f"{path.name}:{number}: {line}"))
-        hits.sort(key=lambda h: h[0])
-        limit = max(1, min(limit or 60, 200))
-        chosen = hits[:limit] if order == "oldest" else hits[-limit:]
-        head = f"{len(hits)} matching lines, showing {len(chosen)} ({order}). Log files: {', '.join(p.name for p in files)}"
-        return "\n".join([head, *(text for _, text in chosen)])
+                    stamp = TIME.match(line)
+                    hits.append((parse_time(stamp[0]) if stamp else None, f"{path.name}:{number}: {line}"))
+        return pick_lines(hits, f"Log files: {', '.join(p.name for p in files)}", since, until, order, limit)
 
     # --- database -------------------------------------------------------------
     def connect(self):
@@ -87,6 +81,7 @@ class LiveSource(Source):
         return conn
 
     def _query(self, query, params=None):
+        """Column names and masked rows."""
         with self.connect() as conn:
             cursor = conn.execute(query, params)
             names = [c.name for c in cursor.description or []]
@@ -95,111 +90,102 @@ class LiveSource(Source):
             real = {(t, c): n for t, c, n in conn.execute(
                 "SELECT attrelid::bigint, attnum::int, attname FROM pg_attribute WHERE attrelid = ANY(%s::oid[])",
                 ([t for t, _ in origins if t],))}
-            # Mask by the real column too, so an alias cannot hide personal data.
-            hints = [real.get(o, "") for o in origins]
-            return names, [[self.masker.cell(h, v) if h else v for h, v in zip(hints, row)] for row in rows]
-
-    def _table(self, names, rows):
-        cap = self.limits["sql_rows"]
-        lines = [" | ".join(names)]
-        lines += [" | ".join(show(self.masker.cell(n, v)) for n, v in zip(names, row)) for row in rows[:cap]]
-        lines.append(f"({min(len(rows), cap)} rows{', more were cut off' if len(rows) > cap else ''})")
-        return "\n".join(lines)
+        return names, self.masker.result([(n, real.get(o)) for n, o in zip(names, origins)], rows,
+                                         query if isinstance(query, str) else "")
 
     def sql(self, query):
-        query = query.strip().rstrip(";")
-        if not READ_ONLY_SQL.match(query) or ";" in re.sub(r"'(?:[^']|'')*'", "", query):
-            raise ValueError("only one read-only statement (SELECT, WITH, EXPLAIN, SHOW) is allowed")
-        return self._table(*self._query(query))
+        try:
+            names, rows = self._query(one_statement(query))
+        except psycopg.errors.InsufficientPrivilege as exc:
+            raise ValueError(f"{squash(exc)}. This limit applies to your own read-only account, not to the platform's jobs. "
+                             "Columns marked blocked in get_schema cannot be read; name the other columns instead of using *") from exc
+        return as_table(names, rows, self.limits["sql_rows"])
 
     def job_history(self, job=None, status=None, since=None, until=None, limit=30):
         spec = self.config["job_history"]
-        column = lambda key: pgsql.Identifier(spec[key])
         where, params = [], []
         for key, value, op in (("job_column", job, "="), ("status_column", status, "="),
                                ("time_column", parse_time(since), ">="), ("time_column", parse_time(until), "<=")):
             if value:
-                where.append(pgsql.SQL("{} " + op + " %s").format(column(key)))
+                where.append(pgsql.SQL("{} " + op + " %s").format(pgsql.Identifier(spec[key])))
                 params.append(value)
         query = pgsql.SQL("SELECT * FROM {}{} ORDER BY {} DESC LIMIT %s").format(
             pgsql.Identifier(*spec["table"].split(".")),
-            pgsql.SQL(" WHERE ") + pgsql.SQL(" AND ").join(where) if where else pgsql.SQL(""), column("time_column"))
-        return self._table(*self._query(query, [*params, max(1, min(limit or 30, self.limits["sql_rows"]))]))
+            pgsql.SQL(" WHERE ") + pgsql.SQL(" AND ").join(where) if where else pgsql.SQL(""),
+            pgsql.Identifier(spec["time_column"]))
+        cap = self.limits["sql_rows"]
+        return as_table(*self._query(query, [*params, max(1, min(limit or 30, cap))]), cap)
 
     def schema(self, name=None):
         # pg_catalog is used because information_schema hides what the current role cannot use.
         names, rows = self._query("""
-            SELECT n.nspname || '.' || c.relname AS object, c.relkind::text, c.reltuples::bigint,
+            SELECT n.nspname || '.' || c.relname, c.reltuples::bigint,
                    string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
-                              || CASE WHEN a.attnotnull THEN ' not null' ELSE '' END, ', ' ORDER BY a.attnum),
+                              || CASE WHEN a.attnotnull THEN ' not null' ELSE '' END
+                              || CASE WHEN has_column_privilege(c.oid, a.attnum, 'SELECT') THEN '' ELSE ' (blocked for you)' END,
+                              ', ' ORDER BY a.attnum),
                    c.relacl::text
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
             WHERE c.relkind IN ('r','p','v','m') AND n.nspname NOT IN ('pg_catalog','information_schema')
               AND n.nspname NOT LIKE 'pg_toast%%'
               AND (%s::text IS NULL OR lower(%s) IN (lower(c.relname), lower(n.nspname || '.' || c.relname)))
-            GROUP BY 1, 2, 3, c.relacl::text ORDER BY 1""", (name, name))
+            GROUP BY 1, 2, c.relacl::text ORDER BY 1""", (name, name))
         if not rows:
             return f"No table or view named {name}."
-        return "\n\n".join(f"{r[0]} (about {r[2]} rows)\n  columns: {r[3]}\n  grants (role=privileges/grantor; r=select a=insert "
-                           f"w=update d=delete): {r[4] or 'owner only'}" for r in rows)
+        return "\n\n".join(f"{r[0]} (about {r[1]} rows)\n  columns: {r[2]}\n  grants (role=privileges/grantor; r=select a=insert "
+                           f"w=update d=delete): {r[3] or 'owner only'}" for r in rows)
 
-    # --- code, config and changes ----------------------------------------------
-    def _path(self, path):
-        target = (self.repo / path.lstrip("/")).resolve()
-        if not target.is_relative_to(self.repo) or ".git" in target.relative_to(self.repo).parts:
-            raise ValueError("path is outside the repository")
-        return target
-
-    def _files(self, folder=None):
-        base = self._path(folder or ".")
-        return [p for p in sorted(base.rglob("*")) if p.is_file() and not p.is_symlink()
-                and ".git" not in p.relative_to(self.repo).parts]
-
-    def list_files(self, folder=None):
-        return "\n".join(f"{p.relative_to(self.repo).as_posix()} ({p.stat().st_size} bytes)" for p in self._files(folder)[:300])
-
-    def read_file(self, path, start=1, end=None):
-        target = self._path(path)
-        if not target.is_file():
-            raise ValueError(f"no such file: {path}")
-        lines = target.read_text(encoding="utf-8", errors="replace")[:TEXT_LIMIT].splitlines()
-        start = max(1, start or 1)
-        return "\n".join(f"{path}:{n}: {line}" for n, line in enumerate(lines[start - 1:end or None], start))
-
-    def search_code(self, pattern):
-        match, hits = matcher(pattern), []
-        for p in self._files():
-            if p.stat().st_size > TEXT_LIMIT:
-                continue
-            for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if match(line):
-                    hits.append(f"{p.relative_to(self.repo).as_posix()}:{n}: {line.strip()[:300]}")
-        return "\n".join([f"{len(hits)} matches", *hits[:100]])
-
-    def _git(self, *args):
-        done = subprocess.run(
-            ["git", "-c", f"safe.directory={self.repo}", "--no-optional-locks", "--no-pager", "-C", str(self.repo), *args],
-            capture_output=True, text=True, timeout=20, errors="replace",
-            env={"PATH": os.environ["PATH"], "TZ": "UTC", "GIT_OPTIONAL_LOCKS": "0"})
-        if done.returncode:
-            raise ValueError(done.stderr.strip()[:500])
-        return done.stdout
+    # --- changes ----------------------------------------------------------------
+    def _database_changes(self, since=None):
+        """(time, user, statement), oldest first, from the platform's own audit table if it has one."""
+        spec = self.config.get("database_changes")
+        if not spec:
+            return []
+        query = pgsql.SQL("SELECT {}, {}, {} FROM {} ORDER BY 1").format(
+            *(pgsql.Identifier(spec[k]) for k in ("time_column", "user_column", "statement_column")),
+            pgsql.Identifier(*spec["table"].split(".")))
+        with self.connect() as conn:
+            rows = conn.execute(query).fetchall()
+        return [r for r in rows if not since or r[0] >= parse_time(since)]
 
     def list_changes(self, path=None, since=None, limit=20):
-        args = ["log", f"-n{max(1, min(limit or 20, 50))}", "--date=format-local:%Y-%m-%dT%H:%M:%SZ",
-                "--format=%n%h %cd | %s", "--name-status"]
-        if since:
-            args.append(f"--since={parse_time(since).isoformat()}")
-        if path:
-            args += ["--", self._path(path).relative_to(self.repo).as_posix()]
-        return self._git(*args).strip() or "No changes found."
+        out = ["Commits, newest first:", self._git_changes(path, since, limit) or "none"]
+        if not path:
+            rows = self._database_changes(since)[-20:]
+            out += ["", "Statements that changed the database, newest first:",
+                    *(f"{show(at)} | {user} | {squash(text)[:300]}" for at, user, text in reversed(rows))]
+            if not rows:
+                out.append("none")
+        return "\n".join(out)
 
     def show_change(self, change):
-        if not re.fullmatch(r"[0-9a-fA-F]{4,40}", change):
-            raise ValueError("give a commit ID from list_changes")
-        return self._git("show", "--no-ext-diff", "--no-textconv", "--date=format-local:%Y-%m-%dT%H:%M:%SZ",
-                         "--format=commit %h%ntime %cd%nmessage %B", "--patch", change)
+        if COMMIT.fullmatch(change):
+            return self._git_change(change)
+        hits = [r for r in self._database_changes() if squash(change).lower() in squash(r[2]).lower()]
+        if not hits:
+            raise ValueError("give a commit ID or a database statement from list_changes")
+        return "\n".join(f"{show(at)} | {user} | {squash(text)[:3000]}" for at, user, text in hits[-5:])
+
+    def replay_plan(self, change_ref):
+        """What the sandbox has to leave out. None if the change cannot be identified."""
+        statements = [{"at": show(at), "statement": text} for at, _, text in self._database_changes()]
+        word = COMMIT.search(change_ref or "")
+        for candidate in ([change_ref] if change_ref and COMMIT.fullmatch(change_ref) else [word[0]] if word and len(word[0]) >= 7 else []):
+            try:
+                return {"undo": {"commit": self._git("rev-parse", "--verify", f"{candidate}^{{commit}}").strip()}, "statements": statements}
+            except ValueError:
+                pass
+        wanted = squash(change_ref or "").rstrip(";").lower()
+        for n in range(len(statements) - 1, -1, -1):
+            text = squash(statements[n]["statement"]).rstrip(";").lower()
+            if wanted and (wanted in text or text in wanted):
+                for p in self._files():  # a statement that came from a file is undone by undoing its commit
+                    if p.suffix == ".sql" and squash(p.read_text(errors="replace")).rstrip(";").lower() == text:
+                        commit = self._git("log", "-n1", "--diff-filter=A", "--format=%H", "--", self._name(p)).strip()
+                        return {"undo": {"commit": commit}, "statements": statements}
+                return {"undo": {"statement": n}, "statements": statements}
+        return None
 
     def lineage(self):
         path = self.config.get("lineage_file")

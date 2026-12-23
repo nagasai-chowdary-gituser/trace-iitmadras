@@ -20,12 +20,12 @@ SELECT 'Customer ' || (r.run_id * 100 + n), 'customer' || (r.run_id * 100 + n) |
 FROM ops.job_runs r CROSS JOIN LATERAL generate_series(1, r.rows_out) n
 WHERE r.job = 'orders' ORDER BY r.run_id;
 
-INSERT INTO payments (order_id, amount, currency, status, paid_at)
-SELECT order_id, amount, currency, 'captured', created_at + interval '2 seconds' FROM orders ORDER BY order_id;
+INSERT INTO payments (order_id, region, amount, currency, status, paid_at)
+SELECT order_id, region, amount, currency, 'captured', created_at + interval '2 seconds' FROM orders ORDER BY order_id;
 
 INSERT INTO shipments (payment_id, region, insured_value, premium, status, shipped_at)
-SELECT p.payment_id, o.region, p.amount, round(p.amount * 0.012, 2), 'dispatched', p.paid_at + interval '4 seconds'
-FROM payments p JOIN orders o USING (order_id) ORDER BY p.payment_id;
+SELECT p.payment_id, p.region, p.amount, round(p.amount * 0.012, 2), 'dispatched', p.paid_at + interval '4 seconds'
+FROM payments p ORDER BY p.payment_id;
 
 INSERT INTO delivery_dashboard (snapshot_at, region, parcels, insured_total)
 SELECT r.started_at, s.region, count(*), sum(s.insured_value)

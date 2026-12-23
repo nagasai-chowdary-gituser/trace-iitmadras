@@ -37,6 +37,16 @@ def markdown(r):
     out += [f"- **{i['component']}** ({i['basis']}): {i['impact']} {_cites(i['evidence'])}" for i in d["downstream_impact"]] or ["None found."]
     out += ["", "## Explanations considered", ""]
     out += [f"- **{h['status']}**: {h['statement']} {h['reason']} {' '.join(f'[{i}]' for i in h['evidence_ids'])}" for h in d["hypotheses"]]
+    review = r["doubter"]
+    out += ["", "## Doubter", "", f"Outcome: **{review['outcome']}**. {review['reason']} {_cites(review['evidence'])}" if review else "Not run."]
+    if review:
+        out += ["", *(f"- Tested: {t['point']} Result: {t['result']}" for t in review["tested"]),
+                f"- Strongest remaining objection: {review['strongest_objection']}"]
+    proof = r["replay"]
+    out += ["", "## Replay proof", "", f"Outcome: **{proof['outcome']}**." + (f" [{proof['evidence_id']}]" if proof.get("evidence_id") else "")]
+    if proof["comparison"]:
+        out += ["", "Run in the isolated sandbox, never on the platform.", "", "| Measure | With the change | Without the change |", "|---|---|---|"]
+        out += [f"| {c['what']} | {str(c['with_change']).replace('|', '/')} | {str(c['without_change']).replace('|', '/')} |" for c in proof["comparison"]]
     out += ["", "## How the confidence was calculated", "", "| Factor | Points | Why |", "|---|---|---|"]
     out += [f"| {p['factor']} | {p['points']:.2f} of {p['out_of']:.2f} | {p['why']} |" for p in c["factors"]]
     out += ["", "## Missing evidence", ""]
@@ -50,6 +60,6 @@ def markdown(r):
         args = json.dumps(e["args"], ensure_ascii=False)
         args = " ".join((args[:160] + "..." if len(args) > 160 else args).split()).replace("|", "\\|")
         out.append(f"| {e['id']} | {e['tool']} | `{args}` | {'ok' if e['ok'] else 'failed'} |")
-    out += ["", f"Model {u['served_model'] or u['model']}, {u['model_calls']} model calls, {u['tool_calls']} tool calls, "
+    out += ["", f"Model {u['served_model'] or u['model']}, {u['model_calls']} model calls, {u['tool_calls']} tool calls, {u['doubter_tool_calls']} by the doubter, "
                 f"{u['total_tokens']:,} tokens, {u['seconds']} s. The full record is in trace.jsonl.", ""]
     return "\n".join(out)

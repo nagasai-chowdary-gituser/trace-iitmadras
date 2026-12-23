@@ -23,6 +23,7 @@ def to_payment(order):
     amount = order.get("amount")
     return {
         "order_id": order["order_id"],
+        "region": order["region"],
         "amount": float(amount) if amount is not None else None,
         "currency": order["currency"],
     }
@@ -42,8 +43,8 @@ def main():
             batch = [to_payment(o) for o in orders[start:start + size]]
             charge(batch, config)
             run.conn.cursor().executemany(
-                "INSERT INTO payments (order_id, amount, currency, status) "
-                "VALUES (%(order_id)s, %(amount)s, %(currency)s, 'captured')", batch)
+                "INSERT INTO payments (order_id, region, amount, currency, status) "
+                "VALUES (%(order_id)s, %(region)s, %(amount)s, %(currency)s, 'captured')", batch)
             run.rows_out += len(batch)
         run.log(f"captured {run.rows_out} payments in batches of {size}")
 

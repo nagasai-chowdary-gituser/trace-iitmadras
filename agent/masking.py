@@ -1,5 +1,7 @@
 """Removes secrets and personal data. Everything the agent reads passes through here first."""
 import re
+from datetime import date, timedelta
+from decimal import Decimal
 
 SECRET_KEY = r"[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w.-]*"
 PERSONAL_COLUMN = re.compile(
@@ -70,6 +72,32 @@ class Masker:
             if SECRET_COLUMN.fullmatch(column):
                 return self.label("SECRET", value)
         return self.data(value)
+
+    @staticmethod
+    def mentions_personal(query):
+        """True if the SQL touches a personal column or turns whole rows into text."""
+        bare = re.sub(r"'(?:[^']|'')*'", "''", query)
+        return any(PERSONAL_COLUMN.search(w) for w in re.findall(r"\w+", bare)) or bool(
+            re.search(r"\b(?:row_to_json|to_jsonb?|jsonb?_agg|jsonb?_build_\w+|xmlforest|query_to_xml|table_to_xml|hstore|array_agg|string_agg|concat(?:_ws)?|format)\b|::\s*(?:text|varchar|jsonb?)", bare, re.I)
+            and re.search(r"\bfrom\b", bare, re.I) and re.search(r"customer|client|user|person|contact|recipient|patient|employee", bare, re.I))
+
+    def result(self, columns, rows, query=""):
+        """Mask a query result. columns: (shown name, real column name or None if computed)."""
+        guard = self.mentions_personal(query)
+        out = []
+        for row in rows:
+            cells = []
+            for (name, real), value in zip(columns, row):
+                if value is None or isinstance(value, bool):
+                    cells.append(value)
+                elif real and PERSONAL_COLUMN.search(real):  # the true origin, whatever the alias says
+                    cells.append(self.label("PERSONAL", str(value)))
+                elif not real and guard and not isinstance(value, (int, float, Decimal, date, timedelta)):
+                    cells.append(self.label("PERSONAL", str(value)))
+                else:
+                    cells.append(self.cell(name, value))
+            out.append(cells)
+        return out
 
     def data(self, value):
         if isinstance(value, dict):

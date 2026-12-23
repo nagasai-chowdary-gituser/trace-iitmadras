@@ -28,7 +28,7 @@ CITE = obj(id={"type": "string", "description": "Evidence ID, such as E3"},
 
 MOMENT = {"type": ["object", "null"], "properties": {"time": S, "evidence_id": S}, "required": ["time", "evidence_id"],
           "additionalProperties": False,
-          "description": "last_good: the last healthy observation before the current incident. first_bad: the first unhealthy one of the current incident."}
+          "description": "last_good: the last healthy observation before the current incident. first_bad: the first unhealthy one of the current incident. For a false alarm, first_bad is the first unusual one."}
 
 
 def note(name, description, **props):
@@ -47,8 +47,8 @@ DIAGNOSIS = note(
     verdict=enum(VERDICTS), domain=enum(DOMAINS), severity=enum(SEVERITIES), title=S,
     summary={"type": "string", "description": "Two or three plain sentences"},
     symptom_component={"type": "string", "description": "The one job or dataset where the symptom was seen, named as in the lineage"},
-    root_cause=obj(statement=S, component={"type": "string", "description": "The one job, dataset or service where the fault was introduced, named as in the lineage if it is there"},
-                   change_ref={"type": ["string", "null"], "description": "Commit ID or other identifier of the triggering change, exactly as shown in the evidence; null if no change caused it"},
+    root_cause=obj(statement=S, component={"type": "string", "description": "The one job, dataset or service where the fault was introduced, named as in the lineage if it is there. If the cause sits in a file or setting, name the job that uses it"},
+                   change_ref={"type": ["string", "null"], "description": "Commit ID of the triggering change, or the exact database statement if it was not a commit, copied from the evidence; null if no change caused it"},
                    evidence=arr(CITE)),
     last_good=MOMENT, first_bad=MOMENT,
     causal_chain={"type": "array", "description": "From cause to symptom, in order",
@@ -58,5 +58,9 @@ DIAGNOSIS = note(
     hypotheses=arr(obj(statement=S, status=enum(["confirmed", "rejected", "open"]), reason=S, evidence_ids=arr(S))),
     downstream_impact=arr(obj(component=S, impact=S, basis=enum(["observed", "inferred"]), evidence=arr(CITE))),
     missing_evidence=arr(S), recommended_fix=MAYBE)
+
+REVIEW = note("submit_review", "File the result of trying to disprove the diagnosis.",
+              outcome=enum(["disproved", "survived"]),
+              tested=arr(obj(point=S, result=S)), strongest_objection=S, reason=S, evidence=arr(CITE))
 
 SPECS = [TRIAGE, HYPOTHESES, DIAGNOSIS]

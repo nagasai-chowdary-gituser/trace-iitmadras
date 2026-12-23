@@ -59,12 +59,51 @@ services:
     volumes:
       - company_repo:/company/repo:ro
       - company_logs:/company/logs:ro
-      - ./incidents:/incidents:ro
+      - ./incidents:/app/incidents:ro
       - ./reports:/reports
     extra_hosts: ["host.docker.internal:0.0.0.0"]
-    networks: [observe]
+    networks: [observe, replay]
     depends_on:
       company-app: {condition: service_healthy}
+
+  # A throwaway copy for replay proof. Its network has no route to the platform or the internet.
+  sandbox:
+    build:
+      context: .
+      dockerfile: company_platform/sandbox.Dockerfile
+    init: true
+    read_only: true
+    tmpfs: ["/tmp", "/work:mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DB_HOST: 127.0.0.1
+      DB_NAME: replica
+      DB_ADMIN_USER: replica_admin
+      DB_ADMIN_PASSWORD: unused
+      DB_SERVICE_PASSWORD: unused
+      AGENT_DB_PASSWORD: unused
+      REPLICA_COMMAND: python3 -m company_platform.replica
+    volumes:
+      - company_repo:/company/repo:ro
+    networks: [replay]
+
+  # docker compose run --rm tests
+  tests:
+    profiles: [test]
+    build:
+      context: .
+      dockerfile: tests/Dockerfile
+    environment:
+      PLATFORM_DB_HOST: company-db
+      PLATFORM_DB_NAME: company
+      PLATFORM_DB_USER: agent_ro
+      PLATFORM_DB_PASSWORD: ${AGENT_DB_PASSWORD:-local-demo-agent}
+    volumes:
+      - company_repo:/company/repo:ro
+      - company_logs:/company/logs:ro
+    extra_hosts: ["host.docker.internal:0.0.0.0"]
+    networks: [observe]
 
   agent-console:
     build:
@@ -88,4 +127,6 @@ volumes:
 networks:
   company:
   observe:
+  replay:
+    internal: true
   console:

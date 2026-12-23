@@ -12,6 +12,7 @@ CREATE TABLE orders (
 CREATE TABLE payments (
   payment_id bigserial PRIMARY KEY,
   order_id bigint NOT NULL UNIQUE,
+  region text NOT NULL,
   amount numeric(12,2),
   currency text NOT NULL,
   status text NOT NULL,

@@ -70,6 +70,19 @@ class Lineage:
                     queue.append((n, depth + 1))
         return found
 
+    def path(self, start, end):
+        """The shortest route from start down to end, or None."""
+        queue, seen = [[start]], {start}
+        while queue:
+            route = queue.pop(0)
+            if route[-1] == end:
+                return route
+            for a, b in sorted(self.edges):
+                if a == route[-1] and b not in seen:
+                    seen.add(b)
+                    queue.append([*route, b])
+        return None
+
     def describe(self, name=None):
         if not self.edges:
             return "No lineage is available."

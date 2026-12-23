@@ -1,0 +1,617 @@
+[
+ {
+  "insertId": "000000",
+  "timestamp": "2026-11-17T01:00:00.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "found 48 objects",
+   "bucket": "acme-meter-landing"
+  }
+ },
+ {
+  "insertId": "000001",
+  "timestamp": "2026-11-17T01:00:41.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load finished",
+   "rows": 118000
+  }
+ },
+ {
+  "insertId": "000002",
+  "timestamp": "2026-11-17T01:00:20.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "gcs_bucket",
+   "labels": {
+    "bucket_name": "acme-meter-landing"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "textPayload": "lifecycle check complete, 0 objects deleted"
+ },
+ {
+  "insertId": "000003",
+  "timestamp": "2026-11-17T02:00:00.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "found 48 objects",
+   "bucket": "acme-meter-landing"
+  }
+ },
+ {
+  "insertId": "000004",
+  "timestamp": "2026-11-17T02:00:41.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load finished",
+   "rows": 118731
+  }
+ },
+ {
+  "insertId": "000005",
+  "timestamp": "2026-11-17T02:00:20.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "gcs_bucket",
+   "labels": {
+    "bucket_name": "acme-meter-landing"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "textPayload": "lifecycle check complete, 0 objects deleted"
+ },
+ {
+  "insertId": "000006",
+  "timestamp": "2026-11-17T03:00:00.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "found 48 objects",
+   "bucket": "acme-meter-landing"
+  }
+ },
+ {
+  "insertId": "000007",
+  "timestamp": "2026-11-17T03:00:41.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load finished",
+   "rows": 119462
+  }
+ },
+ {
+  "insertId": "000008",
+  "timestamp": "2026-11-17T03:00:20.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "gcs_bucket",
+   "labels": {
+    "bucket_name": "acme-meter-landing"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "textPayload": "lifecycle check complete, 0 objects deleted"
+ },
+ {
+  "insertId": "000009",
+  "timestamp": "2026-11-17T04:00:00.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "found 48 objects",
+   "bucket": "acme-meter-landing"
+  }
+ },
+ {
+  "insertId": "00000a",
+  "timestamp": "2026-11-17T04:00:41.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load finished",
+   "rows": 120193
+  }
+ },
+ {
+  "insertId": "00000b",
+  "timestamp": "2026-11-17T04:00:20.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "gcs_bucket",
+   "labels": {
+    "bucket_name": "acme-meter-landing"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "textPayload": "lifecycle check complete, 0 objects deleted"
+ },
+ {
+  "insertId": "00000c",
+  "timestamp": "2026-11-17T05:00:00.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "found 48 objects",
+   "bucket": "acme-meter-landing"
+  }
+ },
+ {
+  "insertId": "00000d",
+  "timestamp": "2026-11-17T05:00:41.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load finished",
+   "rows": 120924
+  }
+ },
+ {
+  "insertId": "00000e",
+  "timestamp": "2026-11-17T05:00:20.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "gcs_bucket",
+   "labels": {
+    "bucket_name": "acme-meter-landing"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "textPayload": "lifecycle check complete, 0 objects deleted"
+ },
+ {
+  "insertId": "00000f",
+  "timestamp": "2026-11-17T06:00:00.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "found 48 objects",
+   "bucket": "acme-meter-landing"
+  }
+ },
+ {
+  "insertId": "000010",
+  "timestamp": "2026-11-17T06:00:41.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load finished",
+   "rows": 121655
+  }
+ },
+ {
+  "insertId": "000011",
+  "timestamp": "2026-11-17T06:00:20.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "gcs_bucket",
+   "labels": {
+    "bucket_name": "acme-meter-landing"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "textPayload": "lifecycle check complete, 0 objects deleted"
+ },
+ {
+  "insertId": "000012",
+  "timestamp": "2026-11-17T07:00:00.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "found 48 objects",
+   "bucket": "acme-meter-landing"
+  }
+ },
+ {
+  "insertId": "000013",
+  "timestamp": "2026-11-17T07:00:50.482113Z",
+  "severity": "WARNING",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load attempt 1 failed, retrying",
+   "dataset": "energy_raw"
+  }
+ },
+ {
+  "insertId": "000014",
+  "timestamp": "2026-11-17T07:01:10.482113Z",
+  "severity": "WARNING",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load attempt 2 failed, retrying",
+   "dataset": "energy_raw"
+  }
+ },
+ {
+  "insertId": "000015",
+  "timestamp": "2026-11-17T07:01:30.482113Z",
+  "severity": "WARNING",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load attempt 3 failed, retrying",
+   "dataset": "energy_raw"
+  }
+ },
+ {
+  "insertId": "000016",
+  "timestamp": "2026-11-17T07:01:35.482113Z",
+  "severity": "ERROR",
+  "resource": {
+   "type": "bigquery_resource",
+   "labels": {
+    "project_id": "acme-analytics"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "protoPayload": {
+   "serviceName": "bigquery.googleapis.com",
+   "methodName": "google.cloud.bigquery.v2.JobService.InsertJob",
+   "authenticationInfo": {
+    "principalEmail": "etl-loader@acme-analytics.iam.gserviceaccount.com"
+   },
+   "status": {
+    "code": 7,
+    "message": "Access Denied: Table acme-analytics:energy_raw.meter_readings: Permission bigquery.tables.updateData denied on table (or it may not exist)."
+   },
+   "authorizationInfo": [
+    {
+     "resource": "projects/acme-analytics/datasets/energy_raw/tables/meter_readings",
+     "permission": "bigquery.tables.updateData",
+     "granted": false
+    }
+   ]
+  }
+ },
+ {
+  "insertId": "000017",
+  "timestamp": "2026-11-17T07:00:20.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "gcs_bucket",
+   "labels": {
+    "bucket_name": "acme-meter-landing"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "textPayload": "lifecycle check complete, 0 objects deleted"
+ },
+ {
+  "insertId": "000018",
+  "timestamp": "2026-11-17T08:00:00.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "found 48 objects",
+   "bucket": "acme-meter-landing"
+  }
+ },
+ {
+  "insertId": "000019",
+  "timestamp": "2026-11-17T08:00:50.482113Z",
+  "severity": "WARNING",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load attempt 1 failed, retrying",
+   "dataset": "energy_raw"
+  }
+ },
+ {
+  "insertId": "00001a",
+  "timestamp": "2026-11-17T08:01:10.482113Z",
+  "severity": "WARNING",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load attempt 2 failed, retrying",
+   "dataset": "energy_raw"
+  }
+ },
+ {
+  "insertId": "00001b",
+  "timestamp": "2026-11-17T08:01:30.482113Z",
+  "severity": "WARNING",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load attempt 3 failed, retrying",
+   "dataset": "energy_raw"
+  }
+ },
+ {
+  "insertId": "00001c",
+  "timestamp": "2026-11-17T08:01:35.482113Z",
+  "severity": "ERROR",
+  "resource": {
+   "type": "bigquery_resource",
+   "labels": {
+    "project_id": "acme-analytics"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "protoPayload": {
+   "serviceName": "bigquery.googleapis.com",
+   "methodName": "google.cloud.bigquery.v2.JobService.InsertJob",
+   "authenticationInfo": {
+    "principalEmail": "etl-loader@acme-analytics.iam.gserviceaccount.com"
+   },
+   "status": {
+    "code": 7,
+    "message": "Access Denied: Table acme-analytics:energy_raw.meter_readings: Permission bigquery.tables.updateData denied on table (or it may not exist)."
+   },
+   "authorizationInfo": [
+    {
+     "resource": "projects/acme-analytics/datasets/energy_raw/tables/meter_readings",
+     "permission": "bigquery.tables.updateData",
+     "granted": false
+    }
+   ]
+  }
+ },
+ {
+  "insertId": "00001d",
+  "timestamp": "2026-11-17T08:00:20.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "gcs_bucket",
+   "labels": {
+    "bucket_name": "acme-meter-landing"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "textPayload": "lifecycle check complete, 0 objects deleted"
+ },
+ {
+  "insertId": "00001e",
+  "timestamp": "2026-11-17T09:00:00.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "found 48 objects",
+   "bucket": "acme-meter-landing"
+  }
+ },
+ {
+  "insertId": "00001f",
+  "timestamp": "2026-11-17T09:00:50.482113Z",
+  "severity": "WARNING",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load attempt 1 failed, retrying",
+   "dataset": "energy_raw"
+  }
+ },
+ {
+  "insertId": "000020",
+  "timestamp": "2026-11-17T09:01:10.482113Z",
+  "severity": "WARNING",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load attempt 2 failed, retrying",
+   "dataset": "energy_raw"
+  }
+ },
+ {
+  "insertId": "000021",
+  "timestamp": "2026-11-17T09:01:30.482113Z",
+  "severity": "WARNING",
+  "resource": {
+   "type": "cloud_run_job",
+   "labels": {
+    "job_name": "meter-readings-load",
+    "location": "europe-west1"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "jsonPayload": {
+   "message": "load attempt 3 failed, retrying",
+   "dataset": "energy_raw"
+  }
+ },
+ {
+  "insertId": "000022",
+  "timestamp": "2026-11-17T09:01:35.482113Z",
+  "severity": "ERROR",
+  "resource": {
+   "type": "bigquery_resource",
+   "labels": {
+    "project_id": "acme-analytics"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "protoPayload": {
+   "serviceName": "bigquery.googleapis.com",
+   "methodName": "google.cloud.bigquery.v2.JobService.InsertJob",
+   "authenticationInfo": {
+    "principalEmail": "etl-loader@acme-analytics.iam.gserviceaccount.com"
+   },
+   "status": {
+    "code": 7,
+    "message": "Access Denied: Table acme-analytics:energy_raw.meter_readings: Permission bigquery.tables.updateData denied on table (or it may not exist)."
+   },
+   "authorizationInfo": [
+    {
+     "resource": "projects/acme-analytics/datasets/energy_raw/tables/meter_readings",
+     "permission": "bigquery.tables.updateData",
+     "granted": false
+    }
+   ]
+  }
+ },
+ {
+  "insertId": "000023",
+  "timestamp": "2026-11-17T09:00:20.482113Z",
+  "severity": "INFO",
+  "resource": {
+   "type": "gcs_bucket",
+   "labels": {
+    "bucket_name": "acme-meter-landing"
+   }
+  },
+  "logName": "projects/acme-analytics/logs/run.googleapis.com%2Fstderr",
+  "textPayload": "lifecycle check complete, 0 objects deleted"
+ }
+]

@@ -1,0 +1,80 @@
+2026-08-03T09:00:00Z INFO label-printer batch 500 queued
+2026-08-03T09:00:00Z INFO label-printer batch 500 printed
+2026-08-03T09:01:00Z INFO label-printer batch 501 queued
+2026-08-03T09:01:00Z INFO label-printer batch 501 printed
+2026-08-03T09:02:00Z INFO label-printer batch 502 queued
+2026-08-03T09:02:00Z INFO label-printer batch 502 printed
+2026-08-03T09:03:00Z INFO label-printer batch 503 queued
+2026-08-03T09:03:00Z INFO label-printer batch 503 printed
+2026-08-03T09:04:00Z INFO label-printer batch 504 queued
+2026-08-03T09:04:00Z INFO label-printer batch 504 printed
+2026-08-03T09:05:00Z INFO label-printer batch 505 queued
+2026-08-03T09:05:00Z INFO label-printer batch 505 printed
+2026-08-03T09:06:00Z INFO label-printer batch 506 queued
+2026-08-03T09:06:00Z INFO label-printer batch 506 printed
+2026-08-03T09:07:00Z INFO label-printer batch 507 queued
+2026-08-03T09:07:00Z INFO label-printer batch 507 printed
+2026-08-03T09:08:00Z INFO label-printer batch 508 queued
+2026-08-03T09:08:00Z INFO label-printer batch 508 printed
+2026-08-03T09:09:00Z INFO label-printer batch 509 queued
+2026-08-03T09:09:00Z INFO label-printer batch 509 printed
+2026-08-03T09:10:00Z INFO label-printer batch 510 queued
+2026-08-03T09:10:00Z INFO label-printer batch 510 printed
+2026-08-03T09:11:00Z INFO label-printer batch 511 queued
+2026-08-03T09:11:00Z INFO label-printer batch 511 printed
+2026-08-03T09:12:00Z INFO label-printer batch 512 queued
+2026-08-03T09:12:00Z INFO label-printer batch 512 printed
+2026-08-03T09:13:00Z INFO label-printer batch 513 queued
+2026-08-03T09:13:00Z INFO label-printer batch 513 printed
+2026-08-03T09:14:00Z INFO label-printer batch 514 queued
+2026-08-03T09:14:00Z INFO label-printer batch 514 printed
+2026-08-03T09:15:00Z INFO label-printer batch 515 queued
+2026-08-03T09:15:00Z INFO label-printer batch 515 printed
+2026-08-03T09:16:00Z INFO label-printer batch 516 queued
+2026-08-03T09:16:00Z INFO label-printer batch 516 printed
+2026-08-03T09:17:00Z INFO label-printer batch 517 queued
+2026-08-03T09:17:00Z INFO label-printer batch 517 printed
+2026-08-03T09:18:00Z INFO label-printer batch 518 queued
+2026-08-03T09:18:00Z INFO label-printer batch 518 printed
+2026-08-03T09:19:00Z INFO label-printer batch 519 queued
+2026-08-03T09:19:00Z INFO label-printer batch 519 printed
+2026-08-03T09:20:00Z INFO label-printer batch 520 queued
+2026-08-03T09:20:00Z INFO label-printer batch 520 printed
+2026-08-03T09:21:00Z INFO label-printer batch 521 queued
+2026-08-03T09:21:00Z INFO label-printer batch 521 printed
+2026-08-03T09:22:00Z INFO label-printer batch 522 queued
+2026-08-03T09:22:00Z INFO label-printer batch 522 printed
+2026-08-03T09:23:00Z INFO label-printer batch 523 queued
+2026-08-03T09:23:00Z ERROR label-printer batch 523 not printed: worker exited with code 137
+2026-08-03T09:24:00Z INFO label-printer batch 524 queued
+2026-08-03T09:24:00Z ERROR label-printer batch 524 not printed: worker exited with code 137
+2026-08-03T09:25:00Z INFO label-printer batch 525 queued
+2026-08-03T09:25:00Z ERROR label-printer batch 525 not printed: worker exited with code 137
+2026-08-03T09:26:00Z INFO label-printer batch 526 queued
+2026-08-03T09:26:00Z ERROR label-printer batch 526 not printed: worker exited with code 137
+2026-08-03T09:27:00Z INFO label-printer batch 527 queued
+2026-08-03T09:27:00Z ERROR label-printer batch 527 not printed: worker exited with code 137
+2026-08-03T09:28:00Z INFO label-printer batch 528 queued
+2026-08-03T09:28:00Z ERROR label-printer batch 528 not printed: worker exited with code 137
+2026-08-03T09:29:00Z INFO label-printer batch 529 queued
+2026-08-03T09:29:00Z ERROR label-printer batch 529 not printed: worker exited with code 137
+2026-08-03T09:30:00Z INFO label-printer batch 530 queued
+2026-08-03T09:30:00Z ERROR label-printer batch 530 not printed: worker exited with code 137
+2026-08-03T09:31:00Z INFO label-printer batch 531 queued
+2026-08-03T09:31:00Z ERROR label-printer batch 531 not printed: worker exited with code 137
+2026-08-03T09:32:00Z INFO label-printer batch 532 queued
+2026-08-03T09:32:00Z ERROR label-printer batch 532 not printed: worker exited with code 137
+2026-08-03T09:33:00Z INFO label-printer batch 533 queued
+2026-08-03T09:33:00Z ERROR label-printer batch 533 not printed: worker exited with code 137
+2026-08-03T09:34:00Z INFO label-printer batch 534 queued
+2026-08-03T09:34:00Z ERROR label-printer batch 534 not printed: worker exited with code 137
+2026-08-03T09:35:00Z INFO label-printer batch 535 queued
+2026-08-03T09:35:00Z ERROR label-printer batch 535 not printed: worker exited with code 137
+2026-08-03T09:36:00Z INFO label-printer batch 536 queued
+2026-08-03T09:36:00Z ERROR label-printer batch 536 not printed: worker exited with code 137
+2026-08-03T09:37:00Z INFO label-printer batch 537 queued
+2026-08-03T09:37:00Z ERROR label-printer batch 537 not printed: worker exited with code 137
+2026-08-03T09:38:00Z INFO label-printer batch 538 queued
+2026-08-03T09:38:00Z ERROR label-printer batch 538 not printed: worker exited with code 137
+2026-08-03T09:39:00Z INFO label-printer batch 539 queued
+2026-08-03T09:39:00Z ERROR label-printer batch 539 not printed: worker exited with code 137

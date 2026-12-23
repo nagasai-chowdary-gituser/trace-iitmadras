@@ -2,6 +2,9 @@
 from agent.evidence import parse_time
 
 
+MOST = 0.95
+
+
 def timing(diagnosis):
     """Uses only the triggering change of the current incident, never earlier incidents."""
     cause = next((parse_time(t["time"]) for t in diagnosis["timeline"] if t["role"] == "cause"), None)
@@ -43,7 +46,7 @@ def score(diagnosis, evidence, lineage, availability, problems, doubter=None, re
         f"{len(rejected)} rejected with evidence, {len(unresolved)} still open")
 
     add("Survived the doubter", 0.1 if doubter == "survived" else 0, 0.1, doubter or "not run")
-    add("Replay proof", 0.2 if replay == "confirmed" else 0, 0.2, replay or "not run")
+    add("Replay proof", {"confirmed": 0.2, "partly confirmed": 0.1}.get(replay, 0), 0.2, replay or "not run")
 
     total = sum(p["points"] for p in parts)
     missing = [k for k, ok in availability.items() if not ok]
@@ -54,8 +57,16 @@ def score(diagnosis, evidence, lineage, availability, problems, doubter=None, re
     if problems:
         total = 0
         parts.append({"factor": "Failed evidence check", "points": 0, "out_of": 0, "why": "confidence set to zero"})
+    elif doubter == "disproved" and total > 0.4:
+        total = 0.4
+        parts.append({"factor": "Disproved by the doubter", "points": 0, "out_of": 0, "why": "capped at 40%"})
+    elif replay == "refuted" and total > 0.3:
+        total = 0.3
+        parts.append({"factor": "Refuted by the replay", "points": 0, "out_of": 0, "why": "capped at 30%"})
     elif diagnosis["verdict"] == "inconclusive":
         total = min(total, 0.3)
         parts.append({"factor": "Inconclusive verdict", "points": 0, "out_of": 0, "why": "capped at 30%"})
-    total = round(max(0, min(1, total)), 2)
+    if total > MOST:
+        parts.append({"factor": "Upper limit", "points": 0, "out_of": 0, "why": f"never above {MOST:.0%}, because evidence is not certainty"})
+    total = round(max(0, min(MOST, total)), 2)
     return {"score": total, "level": "high" if total >= 0.75 else "medium" if total >= 0.5 else "low", "factors": parts}

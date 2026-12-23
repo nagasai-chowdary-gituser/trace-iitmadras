@@ -8,5 +8,6 @@ GRANT SELECT ON payments TO svc_shipments;
 GRANT SELECT, INSERT ON shipments TO svc_shipments;
 GRANT SELECT ON shipments TO svc_dashboard;
 GRANT SELECT, INSERT ON delivery_dashboard TO svc_dashboard;
-GRANT SELECT ON ALL TABLES IN SCHEMA public, ops TO agent_ro;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public, ops GRANT SELECT ON TABLES TO agent_ro;
+-- The read-only account never gets customer name, email or phone. New tables stay hidden until granted here.
+GRANT SELECT ON payments, shipments, delivery_dashboard, ops.job_runs, ops.schema_migrations TO agent_ro;
+GRANT SELECT (order_id, region, amount, currency, created_at, run_id) ON orders TO agent_ro;

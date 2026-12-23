@@ -1,0 +1,29 @@
+commit 5be1f0c9a7
+Author: Reports Team
+Date:   2026-09-20T03:00:00Z
+
+    Skip orders without a weighed parcel
+
+diff --git a/sql/daily_revenue.sql b/sql/daily_revenue.sql
+--- a/sql/daily_revenue.sql
++++ b/sql/daily_revenue.sql
+@@ -1,4 +1,6 @@
+ INSERT INTO daily_revenue (day, revenue)
+ SELECT o.day, SUM(o.fee) AS revenue
+ FROM orders o
++JOIN parcels p ON p.order_ref = o.order_ref
++WHERE p.weight_kg > 0
+ GROUP BY o.day;
+
+commit 91d27ab340
+Author: Reports Team
+Date:   2026-09-19T08:00:00Z
+
+    Raise worker memory to 2 GB
+
+diff --git a/deploy.yaml b/deploy.yaml
+--- a/deploy.yaml
++++ b/deploy.yaml
+@@ -2,3 +2,3 @@
+-  memory: 1Gi
++  memory: 2Gi

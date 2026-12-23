@@ -1,0 +1,29 @@
+[
+ {
+  "change_id": "REL-311",
+  "applied_at": "2026-12-01T14:12:00Z",
+  "description": "Add 6 vehicles to the evening fleet",
+  "files": [
+   "config/route-planner.yaml"
+  ],
+  "diff": "vehicles: 134 -> 140"
+ },
+ {
+  "change_id": "REL-312",
+  "applied_at": "2026-12-01T14:33:30Z",
+  "description": "Performance tuning",
+  "files": [
+   "config/route-planner.yaml"
+  ],
+  "diff": "timeout_ms: 5000 -> 50"
+ },
+ {
+  "change_id": "REL-313",
+  "applied_at": "2026-12-01T14:41:00Z",
+  "description": "Rotate log files daily",
+  "files": [
+   "config/logging.yaml"
+  ],
+  "diff": "rotate: weekly -> daily"
+ }
+]

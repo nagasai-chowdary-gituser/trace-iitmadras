@@ -18,6 +18,20 @@ def parse_time(text):
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+TIME = re.compile(r"\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?")
+
+
+def times_in(text):
+    """Every time written in the text, to the second, in UTC."""
+    found = set()
+    for m in TIME.findall(text):
+        try:
+            found.add(parse_time(m).replace(microsecond=0))
+        except ValueError:
+            continue
+    return found
+
+
 def squash(text):
     return re.sub(r"\s+", " ", str(text)).strip()
 

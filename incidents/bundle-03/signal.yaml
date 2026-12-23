@@ -1,0 +1,3 @@
+component: daily_revenue
+symptom: revenue is far above the finance ledger for the last three days
+reported_by: finance

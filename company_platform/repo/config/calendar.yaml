@@ -1,0 +1,10 @@
+# Trading calendar. Closed regions take no orders. Owned by regional operations.
+closures:
+  - from: 2026-08-15
+    until: 2026-08-15
+    regions: [north, south, east, west]
+    reason: Independence Day
+  - from: 2026-11-08
+    until: 2026-11-09
+    regions: [north, west]
+    reason: Diwali

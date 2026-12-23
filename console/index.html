@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent console</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0b0f0e;--panel:#101614;--line:#22302b;--text:#c9d6d0;--dim:#8a9b94;--red:#ff6b6b;--amber:#f0b84a;--green:#5fd38d;--blue:#7cc4ff}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template:auto 1fr/minmax(0,5fr) minmax(0,7fr);background:var(--bg);color:var(--text);font:13px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace}
+header{grid-column:1/-1;display:flex;gap:20px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line)}
+h1,h2{font-size:13px;margin:0;font-weight:600}
+#status{padding:2px 10px;border:1px solid currentColor;color:var(--dim);font-weight:700}
+#status[data-s=INVESTIGATING]{color:var(--amber)}#status[data-s=DONE]{color:var(--green)}
+#now{color:var(--dim);margin-left:auto}
+section{display:flex;flex-direction:column;min-height:0;min-width:0}
+section+section{border-left:1px solid var(--line)}
+section>h2{padding:8px 16px;color:var(--dim);border-bottom:1px solid var(--line)}
+.scroll{flex:1;overflow:auto;padding:8px 16px}
+.row{white-space:pre-wrap;overflow-wrap:anywhere}
+#logs .ERROR,#logs .CRITICAL,#logs .FATAL{color:var(--red);font-weight:700}
+#logs .WARNING,#logs .WARN{color:var(--amber)}
+#steps{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 16px;margin:0;list-style:none;border-bottom:1px solid var(--line);color:var(--dim)}
+#steps .on{color:var(--green)}
+#agent .row{padding:2px 0 2px 78px;text-indent:-78px}
+#agent details{margin-left:78px}#agent summary{cursor:pointer;margin-left:-78px}
+#agent pre{margin:4px 0 8px;padding:8px;max-height:260px;overflow:auto;background:var(--panel);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dim)}
+.t{color:var(--dim)}.id{color:var(--blue);font-weight:700}.tool{color:var(--text)}.say{color:var(--dim)}.bad{color:var(--red)}.good{color:var(--green)}.warn{color:var(--amber)}
+#live{padding:8px 16px;border-top:1px solid var(--line);min-height:37px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--amber)}
+#live:empty{color:var(--dim)}
+#result{margin:12px 0;padding:14px 16px;border:1px solid var(--green);background:var(--panel)}
+#result.weak{border-color:var(--amber)}
+#result h2{font-size:16px;line-height:1.4;margin-bottom:6px}#result h3{font-size:13px;margin:14px 0 4px;color:var(--dim)}
+#result p{margin:4px 0}#result ol,#result ul{margin:0;padding-left:22px}#result code{color:var(--blue);overflow-wrap:anywhere}
+#result table{border-collapse:collapse}#result td:nth-child(2){white-space:nowrap}#result td{padding:1px 16px 1px 0;vertical-align:top}
+:focus-visible{outline:2px solid var(--blue)}
+@media(max-width:800px){body{grid-template:auto 45vh 1fr/minmax(0,1fr);height:auto;min-height:100vh}section+section{border-left:0;border-top:1px solid var(--line)}}
+</style>
+<header><h1>Agent console</h1><span id="status" role="status">CONNECTING</span><span id="incident"></span><span id="now"></span></header>
+<section><h2>Company logs</h2><div class="scroll" id="logs" tabindex="0" aria-label="Company logs"></div></section>
+<section><h2>Agent</h2><ol id="steps"></ol><div class="scroll" id="agent" tabindex="0" aria-label="Agent steps"></div><div id="live"></div></section>
+<script>
+const $=id=>document.getElementById(id);
+const STEPS=['Symptom','Triage','Hypotheses','Evidence','Upstream trace','Diagnosis filed','Evidence check'];
+let S,status='';
+function fresh(){S={done:{},evidence:0,calls:0,max:0,tokens:0,start:null,end:null,live:null,liveAt:0};steps()}
+function el(tag,cls,...kids){const e=document.createElement(tag);if(cls)e.className=cls;e.append(...kids);return e}
+function put(box,node){const b=$(box),stick=b.scrollHeight-b.scrollTop-b.clientHeight<60;b.append(node);
+  while(box=='logs'&&b.childElementCount>600)b.firstChild.remove();if(stick)b.scrollTop=b.scrollHeight}
+const clock=t=>el('span','t',(t||'').slice(11,19)+'  ');
+function row(t,cls,...kids){const r=el('div','row '+(cls||''),clock(t),...kids);put('agent',r);return r}
+function steps(){$('steps').replaceChildren(...STEPS.map(n=>el('li',S.done[n]?'on':'',(S.done[n]?'[x] ':'[ ] ')+n+(n=='Evidence'&&S.evidence?` (${S.evidence})`:''))))}
+const did=n=>{S.done[n]=1;steps()};
+const short=a=>{const s=Object.entries(a||{}).map(([k,v])=>`${k}=${v}`).join(', ');return s.length>170?s.slice(0,170)+'...':s};
+const cites=l=>[...new Set((l||[]).map(c=>c.id))].flatMap(i=>[' ',el('span','id',`[${i}]`)]);
+const words=s=>(s||'').replaceAll('_',' ');
+const TRACE={
+ signal(e){S.start=Date.parse(e.at);did('Symptom');row(e.at,'warn',`Alert: ${e.signal.entity||''} - ${e.signal.symptom||''}`);if(e.signal.observed)row(e.at,'say',e.signal.observed)},
+ status(e){if(e.limits)S.max=e.limits.tool_calls},
+ model_end(e){S.tokens=e.total_tokens},
+ thought(e){row(e.at,'say',e.text)},
+ triage(e){did('Triage');row(e.at,'',el('b','','Triage: '),`${words(e.assessment)}, ${words(e.domain)}, severity ${e.severity}. ${e.reason}`)},
+ hypotheses(e){did('Hypotheses');row(e.at,'',el('b','','Hypotheses:'));e.hypotheses.forEach((h,i)=>row('','',`${i+1}. ${h.statement} (${h.status})`))},
+ tool_call(e){S.calls=e.number;const r=row(e.at,'tool','> ',el('b','',e.tool),' ',short(e.args));r.id='call';if(e.tool=='get_lineage')did('Upstream trace')},
+ evidence(e){S.evidence++;did('Evidence');const old=$('call'),d=el('details','',el('summary','',clock(e.at),el('span','id',e.id),' ',el('b','',e.tool),' ',short(e.args),e.ok?'':el('span','bad',' failed'))),p=el('pre','',e.content);
+  d.append(p);if(old)old.replaceWith(d);else put('agent',d);$('agent').scrollTop=$('agent').scrollHeight},
+ limit(e){row(e.at,'warn',e.message)},error(e){row(e.at,'bad','Error: '+e.message)},
+ evidence_check(e){did('Diagnosis filed');if(e.passed){did('Evidence check');row(e.at,'good','Evidence check passed: every citation matches the collected evidence')}
+  else{row(e.at,'warn',`Evidence check rejected attempt ${e.attempt}; the agent must correct it:`);e.problems.forEach(p=>row('','say','- '+p))}},
+ diagnosis(e){S.end=Date.parse(e.at);const c=e.confidence,b=el('div','');b.id='result';if(c.score<.5||e.verdict=='inconclusive')b.className='weak';
+  const h=t=>el('h3','',t),list=(t,items)=>el(t,'',...items.map(i=>el('li','',...i)));
+  b.append(el('h2','',e.title),el('p','',`${words(e.verdict)} | ${words(e.domain)} | severity ${e.severity} | `,el('b','',`confidence ${Math.round(c.score*100)}% (${c.level})`)),
+   h('Root cause'),el('p','',e.root_cause.statement,...cites(e.root_cause.evidence)),
+   el('p','t',`Component: ${e.root_cause.component}. Triggering change: ${e.root_cause.change_ref||'none identified'}`));
+  if(e.root_cause.evidence.length)b.append(h('Proof'),list('ul',e.root_cause.evidence.map(q=>[el('span','id',q.id+' '),el('code','',q.quote)])));
+  if(e.causal_chain.length)b.append(h('Causal chain'),list('ol',e.causal_chain.map(s=>[el('b','',s.component+': '),s.step,...cites(s.evidence)])));
+  if(e.downstream_impact.length)b.append(h('Downstream impact'),list('ul',e.downstream_impact.map(s=>[el('b','',s.component),` (${s.basis}): ${s.impact}`,...cites(s.evidence)])));
+  b.append(h('Confidence, calculated in code'),el('table','',...c.factors.map(f=>el('tr','',el('td','',f.factor),el('td','',`${f.points.toFixed(2)} of ${f.out_of.toFixed(2)}`),el('td','t',f.why)))));
+  if(e.missing_evidence.length)b.append(h('Missing evidence'),list('ul',e.missing_evidence.map(m=>[m])));
+  $('agent').append(b);b.scrollIntoView({block:'start'})}
+};
+function watch(e){if(e.event=='watching'||e.event.startsWith('platform'))return row(e.at,'say','Watcher: '+e.event);
+ row(e.at,e.event=='symptom detected'?'warn':'say',`Watcher: ${e.event}`+(e.entity?`: ${e.entity} - ${e.symptom} (${e.observed}${e.usual?', usually '+e.usual:''})`:''))}
+function tick(){const run=status=='INVESTIGATING',secs=S.start?Math.round(((run?Date.now():S.end||Date.now())-S.start)/1000):0;
+ $('now').textContent=S.start?`${secs} s | tool calls ${S.calls}${S.max?' of '+S.max:''} | ${S.tokens.toLocaleString('en')} tokens`:'';
+ const l=S.live;$('live').textContent=run&&l&&l.doing?`Model turn ${l.turn}: ${l.doing}, ${Math.round((Date.now()-S.liveAt)/1000)} s${l.chars?`, ${l.chars} characters: `+l.text.replace(/\s+/g,' ').slice(-120):''}`:run?'Working':''}
+const ON={
+ hello(){$('logs').replaceChildren();$('agent').replaceChildren();$('incident').textContent='';fresh()},
+ log(m){put('logs',el('div','row '+m.level,m.text))},
+ logs_reset(){$('logs').replaceChildren()},
+ watch_reset(){$('agent').replaceChildren()},
+ watch(m){watch(m.event)},
+ incident(m){$('result')?.removeAttribute('id');fresh();$('incident').textContent=m.id||''},
+ status(m){status=m.status;$('status').textContent=status;$('status').dataset.s=status},
+ trace(m){TRACE[m.event.type]?.(m.event)},
+ live(m){const n=m.now;if(!n||!S.live||n.turn!=S.live.turn||n.doing!=S.live.doing)S.liveAt=Date.now();S.live=n}
+};
+fresh();setInterval(tick,250);
+const source=new EventSource('/stream');
+source.onmessage=m=>{const d=JSON.parse(m.data);ON[d.kind]?.(d)};
+source.onerror=()=>{status='';$('status').textContent='RECONNECTING';delete $('status').dataset.s};
+</script>
+</html>

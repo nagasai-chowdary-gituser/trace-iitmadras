@@ -1,5 +1,6 @@
-"""Thin wrapper around the OpenAI Responses API that counts usage."""
+"""Thin wrapper around the OpenAI Responses API that streams progress and counts usage."""
 import os
+import time
 
 import openai
 
@@ -14,7 +15,7 @@ class Model:
         self.usage = {"model": self.name, "served_model": None, "reasoning_effort": self.effort, "model_calls": 0,
                       "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0}
 
-    def ask(self, instructions, messages, tools, force=None):
+    def ask(self, instructions, messages, tools, force=None, progress=lambda *a: None):
         request = {"model": self.name, "instructions": instructions, "input": messages, "tools": tools,
                    "max_output_tokens": self.max_output_tokens, "store": False,
                    "tool_choice": {"type": "function", "name": force} if force else "auto"}
@@ -23,12 +24,12 @@ class Model:
         if self.carry_reasoning:
             request["include"] = ["reasoning.encrypted_content"]
         try:
-            response = self.client.responses.create(**request)
+            response = self._stream(request, progress)
         except openai.BadRequestError as exc:
             if not self.carry_reasoning or "encrypted" not in str(exc).lower():
                 raise
             self.carry_reasoning = False  # model without reasoning support
-            return self.ask(instructions, messages, tools, force)
+            return self.ask(instructions, messages, tools, force, progress)
         used = response.usage
         self.usage["served_model"] = response.model
         self.usage["model_calls"] += 1
@@ -38,3 +39,27 @@ class Model:
         self.usage["cached_input_tokens"] += used.input_tokens_details.cached_tokens or 0
         self.usage["reasoning_tokens"] += used.output_tokens_details.reasoning_tokens or 0
         return response
+
+    def _stream(self, request, progress):
+        """Read the answer as it is produced. A dropped stream is retried; nothing has been acted on yet."""
+        for attempt in range(3):
+            doing, text = "thinking", ""
+            progress(doing, text)
+            try:
+                for event in self.client.responses.create(stream=True, **request):
+                    if event.type == "response.output_item.added":
+                        kind = event.item.type
+                        doing = {"message": "writing", "function_call": f"preparing {getattr(event.item, 'name', '')}"}.get(kind, "thinking")
+                        text = ""
+                    elif event.type in ("response.output_text.delta", "response.function_call_arguments.delta"):
+                        text += event.delta
+                    elif event.type in ("response.completed", "response.incomplete"):
+                        return event.response
+                    elif event.type == "response.failed":
+                        raise RuntimeError(f"model error: {event.response.error}")
+                    progress(doing, text)
+                raise ConnectionError("the model stream ended early")
+            except (openai.APIConnectionError, ConnectionError, OSError):
+                if attempt == 2:
+                    raise
+                time.sleep(2 ** attempt)

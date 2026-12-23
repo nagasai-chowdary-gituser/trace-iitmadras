@@ -26,6 +26,11 @@ CITE = obj(id={"type": "string", "description": "Evidence ID, such as E3"},
            quote={"type": "string", "description": "Short text copied exactly from that evidence, on one line, no ellipsis"})
 
 
+MOMENT = {"type": ["object", "null"], "properties": {"time": S, "evidence_id": S}, "required": ["time", "evidence_id"],
+          "additionalProperties": False,
+          "description": "last_good: the last healthy observation before the current incident. first_bad: the first unhealthy one of the current incident."}
+
+
 def note(name, description, **props):
     return {"type": "function", "name": name, "description": description, "strict": True, "parameters": obj(**props)}
 
@@ -45,10 +50,11 @@ DIAGNOSIS = note(
     root_cause=obj(statement=S, component={"type": "string", "description": "The one job, dataset or service where the fault was introduced, named as in the lineage if it is there"},
                    change_ref={"type": ["string", "null"], "description": "Commit ID or other identifier of the triggering change, exactly as shown in the evidence; null if no change caused it"},
                    evidence=arr(CITE)),
+    last_good=MOMENT, first_bad=MOMENT,
     causal_chain={"type": "array", "description": "From cause to symptom, in order",
                   "items": obj(step=S, component=S, evidence=arr(CITE))},
     timeline=arr(obj(time={"type": "string", "description": "ISO 8601 UTC time exactly as it appears in the evidence"},
-                     event=S, role=enum(["cause", "effect", "context"]), evidence_id=S)),
+                     event=S, role={"type": "string", "enum": ["cause", "effect", "context"], "description": "cause: only the triggering change of the current incident. effect: what followed it. context: everything else, including earlier incidents and rollbacks"}, evidence_id=S)),
     hypotheses=arr(obj(statement=S, status=enum(["confirmed", "rejected", "open"]), reason=S, evidence_ids=arr(S))),
     downstream_impact=arr(obj(component=S, impact=S, basis=enum(["observed", "inferred"]), evidence=arr(CITE))),
     missing_evidence=arr(S), recommended_fix=MAYBE)

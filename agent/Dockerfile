@@ -6,4 +6,4 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 WORKDIR /app
 COPY investigate.py /app/
 COPY agent /app/agent
-CMD ["sleep", "infinity"]
+CMD ["python", "-m", "agent.watcher"]

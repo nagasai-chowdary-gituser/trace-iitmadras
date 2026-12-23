@@ -1,7 +1,7 @@
 """Checks a submitted diagnosis against the evidence that was really collected."""
 import re
 
-from agent.sources.live import parse_time
+from agent.evidence import parse_time
 
 
 def _times(text):
@@ -9,6 +9,62 @@ def _times(text):
     for m in re.findall(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?", text):
         found.add(parse_time(m).replace(microsecond=0))
     return found
+
+
+def _shows_change_at(content, ref, at):
+    """True if the evidence shows this change with this time, on the same line or just below it."""
+    lines = content.splitlines()
+    return any(at in _times("\n".join(lines[n:n + 4 if line.startswith("commit ") else n + 1]))
+               for n, line in enumerate(lines) if ref in line)
+
+
+def _timeline(diagnosis, evidence, problems):
+    """Only the triggering change of the current incident may be the cause."""
+    root, known = diagnosis["root_cause"], {}
+
+    def moment(where, time, evidence_id):
+        item = evidence.items.get(evidence_id)
+        try:
+            at = parse_time(time)
+        except ValueError:
+            at = None
+        if not at:
+            problems.append(f"{where}: {time!r} is not an ISO 8601 time")
+        elif not item:
+            problems.append(f"{where}: {evidence_id} does not exist")
+        elif at.replace(microsecond=0) not in _times(item["content"]):
+            problems.append(f"{where}: {time} does not appear in {evidence_id}")
+        else:
+            return at.replace(microsecond=0)
+        return None
+
+    for key in ("last_good", "first_bad"):
+        if diagnosis[key]:
+            known[key] = moment(key, diagnosis[key]["time"], diagnosis[key]["evidence_id"])
+    entries = [(t, moment("timeline", t["time"], t["evidence_id"])) for t in diagnosis["timeline"]]
+    causes = [(t, at) for t, at in entries if t["role"] == "cause"]
+    if len(causes) > 1:
+        problems.append("timeline: only one entry can be the cause, the triggering change of the current incident. "
+                        "Mark earlier incidents and rollbacks as context")
+    if root["change_ref"] and not causes and diagnosis["verdict"] == "real_incident":
+        problems.append("timeline: mark the triggering change as the cause")
+    for t, at in causes:
+        item = evidence.items.get(t["evidence_id"])
+        if not at or not item:
+            continue
+        if root["change_ref"]:
+            if not _shows_change_at(item["content"], root["change_ref"], at):
+                problems.append(f"timeline: the cause must cite evidence that shows change {root['change_ref']} at {t['time']}")
+        elif t["evidence_id"] not in {c["id"] for c in root["evidence"]}:
+            problems.append("timeline: the cause must use evidence that the root cause cites")
+        if known.get("first_bad") and at > known["first_bad"]:
+            problems.append("timeline: the cause is later than first_bad, so it cannot have caused this incident")
+        for other, when in entries:
+            if other["role"] == "effect" and when and when < at:
+                problems.append(f"timeline: {other['time']} is before the cause, so it is context, not effect")
+    good, bad = known.get("last_good"), known.get("first_bad")
+    if good and bad and good >= bad:
+        problems.append("last_good must be earlier than first_bad")
 
 
 def check(diagnosis, evidence, has_triage, has_hypotheses):
@@ -47,18 +103,7 @@ def check(diagnosis, evidence, has_triage, has_hypotheses):
         cites(f"causal_chain step {n}", step["evidence"])
     for impact in diagnosis["downstream_impact"]:
         cites(f"downstream_impact {impact['component']}", impact["evidence"], impact["basis"] == "observed")
-    for entry in diagnosis["timeline"]:
-        item = evidence.items.get(entry["evidence_id"])
-        try:
-            at = parse_time(entry["time"])
-        except ValueError:
-            at = None
-        if not at:
-            problems.append(f"timeline: {entry['time']!r} is not an ISO 8601 time")
-        elif not item:
-            problems.append(f"timeline: {entry['evidence_id']} does not exist")
-        elif at.replace(microsecond=0) not in _times(item["content"]):
-            problems.append(f"timeline: {entry['time']} does not appear in {entry['evidence_id']}")
+    _timeline(diagnosis, evidence, problems)
     if len(diagnosis["hypotheses"]) < 2:
         problems.append("hypotheses: list at least two that were considered")
     for h in diagnosis["hypotheses"]:

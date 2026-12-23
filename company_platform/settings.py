@@ -15,9 +15,9 @@ LOCK = Path("/tmp/platform-cycle.lock")
 INTERVAL = int(os.environ.get("JOB_INTERVAL_SECONDS", "60"))
 
 
-def admin_conn(**kw):
+def admin_conn(dbname=None, **kw):
     return psycopg.connect(
-        host=os.environ["DB_HOST"], dbname=os.environ["DB_NAME"],
+        host=os.environ["DB_HOST"], dbname=dbname or os.environ["DB_NAME"],
         user=os.environ["DB_ADMIN_USER"], password=os.environ["DB_ADMIN_PASSWORD"], **kw)
 
 

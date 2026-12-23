@@ -10,6 +10,7 @@ from agent.evidence import EvidenceStore, Trace
 from agent.llm import Model
 from agent.masking import Masker
 from agent.tools import notes, registry
+from agent.status import set_status, write_atomic
 
 PROMPT = (Path(__file__).parent / "prompts" / "investigator.md").read_text(encoding="utf-8")
 
@@ -28,7 +29,9 @@ def new_report_dir(base, wanted):
 
 
 class Investigation:
-    def __init__(self, signal, make_source, config):
+    def __init__(self, signal, make_source, config, cancelled=lambda: False):
+        self.reports, self.cancelled = Path(config["reports_dir"]), cancelled
+        self.last_progress = 0
         self.limits = config["limits"]
         self.masker = Masker()
         self.source = make_source(self.masker, self.limits)
@@ -56,7 +59,8 @@ class Investigation:
 
     # --- main loop --------------------------------------------------------------
     def run(self):
-        self.trace.write("status", status="INVESTIGATING", incident=self.dir.name)
+        self.trace.write("status", status="INVESTIGATING", incident=self.dir.name, limits=self.limits)
+        set_status(self.reports, "INVESTIGATING", self.dir.name)
         self.trace.write("signal", signal=self.signal)
         self.available = self.source.availability()
         self.trace.write("sources", source=self.source.name, available=self.available)
@@ -76,6 +80,8 @@ class Investigation:
                      f"<alert>\n{self._safe(json.dumps(self.signal, indent=1, ensure_ascii=False, default=str))}\n</alert>"}]
         tools = registry.SPECS + notes.SPECS
         while self.diagnosis is None and self.attempts < self.limits["submit_attempts"]:
+            if self.cancelled():
+                raise RuntimeError("the platform was rebuilt while the investigation was running")
             stop = self.exhausted()
             if stop:
                 self.at_limit = True  # notes can no longer be filed, but every citation is still checked
@@ -90,7 +96,13 @@ class Investigation:
                 messages.append({"role": "user", "content": "Continue with the tools, or file submit_diagnosis."})
 
     def _turn(self, messages, tools, force=None):
-        response = self.model.ask(PROMPT, messages, tools, force)
+        turn, began = self.model.usage["model_calls"] + 1, time.monotonic()
+        self.trace.write("model_start", turn=turn)
+        before = self.model.usage["total_tokens"]
+        response = self.model.ask(PROMPT, messages, tools, force, lambda *p: self._progress(turn, *p))
+        write_atomic(self.dir / "live.json", {})
+        self.trace.write("model_end", turn=turn, seconds=round(time.monotonic() - began, 1),
+                         tokens=self.model.usage["total_tokens"] - before, total_tokens=self.model.usage["total_tokens"])
         said = (response.output_text or "").strip()
         if said:
             self.trace.write("thought", text=said)
@@ -105,6 +117,14 @@ class Investigation:
                 result = self._handle(item.name, args)
             messages.append({"type": "function_call_output", "call_id": item.call_id, "output": result})
         return bool(calls)
+
+    def _progress(self, turn, doing, text):
+        """What the model is producing right now, for the console. Updated at most four times a second."""
+        if time.monotonic() - self.last_progress < 0.25 and text:
+            return
+        self.last_progress = time.monotonic()
+        write_atomic(self.dir / "live.json", {"turn": turn, "doing": doing, "chars": len(text),
+                                              "text": self.masker.text(text[-240:])})
 
     @staticmethod
     def _safe(text):
@@ -155,7 +175,7 @@ class Investigation:
                 "severity": (self.triage or {}).get("severity", "medium"), "title": "Investigation inconclusive",
                 "summary": f"No root cause was established. {reason}", "symptom_component": "unknown",
                 "root_cause": {"statement": "Not established.", "component": "unknown", "change_ref": None, "evidence": []},
-                "causal_chain": [], "timeline": [], "hypotheses": [], "downstream_impact": [],
+                "last_good": None, "first_bad": None, "causal_chain": [], "timeline": [], "hypotheses": [], "downstream_impact": [],
                 "missing_evidence": [reason], "recommended_fix": None}
 
     def _finish(self, error):
@@ -182,7 +202,10 @@ class Investigation:
         report.write_json(self.dir / "diagnosis.json", result)
         (self.dir / "diagnosis.md").write_text(report.markdown(result), encoding="utf-8")
         report.write_json(self.dir / "usage.json", usage)
-        self.trace.write("diagnosis", verdict=final["verdict"], title=final["title"], root_cause=final["root_cause"],
-                         confidence=result["confidence"])
+        (self.dir / "live.json").unlink(missing_ok=True)
+        self.trace.write("diagnosis", **{k: final[k] for k in ("verdict", "domain", "severity", "title", "summary", "root_cause",
+                                                               "causal_chain", "downstream_impact")},
+                         confidence=result["confidence"], missing_evidence=result["missing_evidence"], error=error)
         self.trace.write("status", status="DONE", incident=self.dir.name)
+        set_status(self.reports, "DONE", self.dir.name)
         return result

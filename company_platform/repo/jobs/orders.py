@@ -1,4 +1,4 @@
-"""Creates the new customer orders for this minute."""
+"""Creates the new customer orders for this run."""
 import random
 
 from jobs.common import job_run, load_config

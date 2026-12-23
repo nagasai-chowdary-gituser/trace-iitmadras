@@ -1,0 +1,298 @@
+"""Watches the platform and wakes the agent. Plain Python: no model, and only symptoms, never causes.
+
+Normal ranges are learned from the platform's own history. No table or job name appears here.
+"""
+import json
+import queue
+import re
+import statistics
+import threading
+import time
+import traceback
+from collections import deque
+from pathlib import Path
+
+import yaml
+from psycopg import sql
+
+from agent.evidence import now
+from agent.investigator import Investigation
+from agent.masking import Masker
+from agent.sources.live import LiveSource
+from agent.status import set_status, write_atomic
+
+CONFIG = Path(__file__).parent / "config" / "agent.yaml"
+RECENT_ROWS, HISTORY_ROWS = 30, 3000
+
+
+def symptom(source, entity, text, observed, usual=None):
+    return {"key": f"{source}:{entity}:{text.split(' (')[0]}", "source": source, "entity": entity,
+            "symptom": text, "observed": observed, "usual": usual}
+
+
+# --- detectors: plain functions over rows, so they can be tested without a platform -------------
+def check_jobs(rows, rules, clock, warm):
+    """rows: newest first, each {job, status, at, counts: {column: value}}."""
+    found, intervals, by_job = [], [], {}
+    for r in rows:
+        by_job.setdefault(r["job"], []).append(r)
+    for job, runs in by_job.items():
+        gaps = [(a["at"] - b["at"]).total_seconds() for a, b in zip(runs, runs[1:])]
+        usual_gap = statistics.median(gaps) if gaps else None
+        if usual_gap:
+            intervals.append(usual_gap)
+            age = (clock - runs[0]["at"]).total_seconds()
+            if warm and len(gaps) >= 5 and age > max(30, 3 * usual_gap):
+                found.append(symptom("freshness", job, "job has not started on time", f"last start {age:.0f} s ago",
+                                     f"every {usual_gap:.0f} s"))
+        done = [r for r in runs if r["status"].lower() not in rules["active_statuses"]]
+        healthy = [r for r in done if r["status"].lower() in rules["healthy_statuses"]]
+        if done and done[0] not in healthy:
+            found.append(symptom("job_status", job, "job run did not succeed", f"status {done[0]['status']} at {done[0]['at']:%Y-%m-%dT%H:%M:%SZ}"))
+            continue
+        n = rules["confirm_runs"]
+        for column in done[0]["counts"] if done else []:
+            values = [r["counts"][column] for r in healthy if r["counts"].get(column) is not None]
+            if len(values) < n + 10:
+                continue
+            usual = statistics.median(values[n:n + 60])
+            for word, odd in (("low", lambda v: v < usual * rules["low_ratio"]), ("high", lambda v: v > usual * rules["high_ratio"])):
+                if usual and all(odd(v) for v in values[:n]):
+                    found.append(symptom("row_count", job, f"unusually {word} {column}", f"last {n} runs: {values[:n]}", f"about {usual:.0f}"))
+    return found, statistics.median(intervals) if intervals else 60
+
+
+def check_nulls(table, stats, rules):
+    """stats: {column: (recent rows, recent nulls, earlier rows, earlier nulls)}."""
+    found = []
+    for column, (recent, bad, earlier, earlier_bad) in stats.items():
+        if recent < 5 or earlier < 20:
+            continue
+        rate, usual = bad / recent, earlier_bad / earlier
+        if rate - usual >= rules["null_jump"]:
+            found.append(symptom("null_rate", table, f"more empty values than usual in column {column}",
+                                 f"{rate:.0%} of the last {recent} rows", f"{usual:.0%}"))
+    return found
+
+
+class LogTail:
+    """Finds new error lines. Starts at the end of each file, so old errors do not raise alerts."""
+
+    def __init__(self, folder, levels):
+        self.folder, self.offsets = Path(folder), {}
+        self.error = re.compile(r"\b(?:" + "|".join(map(re.escape, levels)) + r")\b")
+        self.poll()
+
+    def restart(self):
+        self.offsets = {p: 0 for p in self.folder.rglob("*.log")}
+
+    def poll(self):
+        found, first = {}, not self.offsets
+        for path in sorted(self.folder.rglob("*.log")):
+            size = path.stat().st_size
+            start = self.offsets.get(path, size if first else 0)
+            if size < start:
+                start = 0
+            with open(path, "rb") as fh:
+                fh.seek(start)
+                data = fh.read(2_000_000)
+            data = data[:data.rfind(b"\n") + 1]
+            self.offsets[path] = start + len(data)
+            for line in data.decode("utf-8", "replace").splitlines():
+                if self.error.search(line[:200]):
+                    found[path.stem] = symptom("log_error", path.stem, "error in the log", line[:500])
+        return list(found.values())
+
+
+class Watcher:
+    def __init__(self, config):
+        self.config, self.rules = config, config["watcher"]
+        self.reports = Path(config["reports_dir"])
+        self.folder = self.reports / ".watcher"
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.state_file = self.folder / "state.json"
+        self.masker = Masker()
+        self.source = LiveSource(config["platform"], self.masker, config["limits"])
+        self.tail = LogTail(config["platform"]["logs"], self.rules["error_levels"])
+        self.incidents, self.database, self.interval = [], None, 60
+        self.started, self.failures, self.running = time.time(), 0, None
+        self.generation, self.queue, self.recent = 0, queue.Queue(), deque()
+        try:
+            saved = json.loads(self.state_file.read_text())
+            self.incidents, self.database = saved["incidents"], saved["database"]
+        except (OSError, ValueError, KeyError):
+            pass
+        for incident in self.incidents:  # an investigation cut off by a restart is done again
+            if not incident["investigated"]:
+                self.queue.put((self.generation, incident))
+
+    def say(self, event, **fields):
+        line = {"at": now(), "event": event, **self.masker.data(fields)}
+        with open(self.folder / "events.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(line, ensure_ascii=False) + "\n")
+        print(json.dumps(line, ensure_ascii=False), flush=True)
+
+    def save(self):
+        write_atomic(self.state_file, {"database": self.database, "incidents": self.incidents})
+
+    # --- looking ------------------------------------------------------------
+    def look(self):
+        found = []
+        with self.source.connect() as conn:
+            identity = conn.execute("SELECT oid::bigint FROM pg_database WHERE datname = current_database()").fetchone()[0]
+            if identity != self.database:
+                self._new_platform(identity)
+            clock = conn.execute("SELECT now()").fetchone()[0]
+            warm = time.time() - self.started > max(60, 3 * self.interval)
+            spec = self.config["platform"]["job_history"]
+            counts = self.rules["count_columns"]
+            rows = conn.execute(sql.SQL("SELECT {} FROM {} ORDER BY {} DESC LIMIT 400").format(
+                sql.SQL(", ").join(map(sql.Identifier, [spec["job_column"], spec["status_column"], spec["time_column"], *counts])),
+                sql.Identifier(*spec["table"].split(".")), sql.Identifier(spec["time_column"]))).fetchall()
+            jobs, self.interval = check_jobs([{"job": r[0], "status": str(r[1]), "at": r[2], "counts": dict(zip(counts, r[3:]))}
+                                              for r in rows if r[2]], self.rules, clock, warm)
+            found += jobs
+            for table, (stamp, nullable) in self._tables(conn).items():
+                found += self._table(conn, table, stamp, nullable, clock, warm)
+        # Log errors come first because they carry the most telling description of the symptom.
+        return self.tail.poll() + found
+
+    def _tables(self, conn):
+        tables = {}
+        for schema, name, column, kind, nullable in conn.execute(
+                "SELECT table_schema, table_name, column_name, data_type, is_nullable FROM information_schema.columns "
+                "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND NOT table_schema = ANY(%s) "
+                "ORDER BY 1, 2, ordinal_position", (self.rules["ignore_schemas"],)):
+            stamp, columns = tables.setdefault((schema, name), [None, []])
+            if kind.startswith("timestamp") and not stamp:
+                tables[(schema, name)][0] = column
+            elif nullable == "YES":
+                columns.append(column)
+        return {k: v for k, v in tables.items() if v[0]}
+
+    def _table(self, conn, table, stamp, nullable, clock, warm):
+        ident, at, name = sql.Identifier(*table), sql.Identifier(stamp), ".".join(table)
+        picks = [sql.SQL("count(*) FILTER (WHERE _n <= {k} AND {c} IS NULL), count(*) FILTER (WHERE _n > {k} AND {c} IS NULL)")
+                 .format(k=RECENT_ROWS, c=sql.Identifier(c)) for c in nullable]
+        row = conn.execute(sql.SQL(
+            "WITH t AS (SELECT *, row_number() OVER (ORDER BY {at} DESC) AS _n, {at} - lead({at}) OVER (ORDER BY {at} DESC) AS _gap "
+            "FROM {t} ORDER BY {at} DESC LIMIT {limit}) "
+            "SELECT max({at}), (SELECT extract(epoch FROM _gap) FROM t WHERE _gap IS NOT NULL ORDER BY _gap DESC OFFSET 2 LIMIT 1), "
+            "count(*) FILTER (WHERE _n <= {k}), count(*) FILTER (WHERE _n > {k}){picks} FROM t").format(
+                at=at, t=ident, limit=HISTORY_ROWS, k=RECENT_ROWS,
+                picks=sql.SQL("").join(sql.SQL(", ") + p for p in picks))).fetchone()
+        latest, gap, recent, earlier, *nulls = row
+        found = check_nulls(name, {c: (recent, nulls[2 * i], earlier, nulls[2 * i + 1]) for i, c in enumerate(nullable)}, self.rules)
+        if latest and gap and warm:
+            age = (clock - latest).total_seconds()
+            if age > max(30, 3 * float(gap), 3 * self.interval):
+                found.append(symptom("freshness", name, "no new rows", f"newest row is {age:.0f} s old", f"new rows every {float(gap):.0f} s"))
+        return found
+
+    def _new_platform(self, identity):
+        """The database was created again, so earlier incidents and learned state no longer apply."""
+        if self.database is not None:
+            self.generation += 1
+            self.incidents, self.started = [], time.time()
+            self.recent.clear()
+            self.tail.restart()
+            (self.folder / "events.jsonl").unlink(missing_ok=True)
+            set_status(self.reports, "SLEEPING")
+            self.say("platform rebuilt, starting fresh")
+        self.database = identity
+        self.save()
+
+    # --- deciding -------------------------------------------------------------
+    def related(self, a, b, lineage):
+        first, second = (lineage.find(a), lineage.find(b)) if lineage else (None, None)
+        if not first or not second:
+            return True  # nothing shows they are separate, so do not raise a second alert
+        return first == second or any(second in {n for n, _ in lineage.reach(first, d)} for d in ("upstream", "downstream"))
+
+    def handle(self, symptoms):
+        """One open incident per connected problem. Repeats and side effects join it."""
+        clock, fresh = time.time(), []
+        try:
+            lineage = self.source.lineage() if symptoms else None
+        except Exception:
+            lineage = None
+        for s in symptoms:
+            home = next((i for i in self.incidents if s["key"] in i["keys"]), None)
+            if not home:
+                home = next((i for i in self.incidents if any(self.related(s["entity"], e, lineage) for e in i["entities"])), None)
+                public = {k: v for k, v in s.items() if k != "key" and v is not None}
+                if home:
+                    home["keys"].append(s["key"])
+                    if home in fresh:
+                        home["signal"].setdefault("also_seen", []).append(public)
+                    self.say("symptom joined the open incident", incident=home["signal"]["id"], **public)
+                else:
+                    stamp = now()
+                    name = re.sub(r"[^A-Za-z0-9]+", "-", s["entity"])
+                    home = {"keys": [s["key"]], "investigated": False, "signal": {
+                        "id": f"{name}-{stamp[:19].replace('-', '').replace(':', '').replace('T', '-')}",
+                        "detected_at": stamp, "detected_by": "watcher", **public}}
+                    self.incidents.append(home)
+                    fresh.append(home)
+                    self.say("symptom detected", incident=home["signal"]["id"], **public)
+                home.setdefault("entities", []).append(s["entity"])
+            home["last_seen"] = clock
+        for incident in fresh:
+            while self.recent and clock - self.recent[0] > 3600:
+                self.recent.popleft()
+            if len(self.recent) >= self.rules["max_incidents_per_hour"]:
+                incident["investigated"] = True
+                self.say("hourly limit reached, not investigated", incident=incident["signal"]["id"])
+                continue
+            self.recent.append(clock)
+            self.say("waking the agent", incident=incident["signal"]["id"])
+            self.queue.put((self.generation, incident))
+        quiet = max(30, 2.5 * self.interval)
+        for incident in [i for i in self.incidents if i["investigated"] and clock - i["last_seen"] > quiet]:
+            self.incidents.remove(incident)
+            self.say("symptoms are gone, incident closed", incident=incident["signal"]["id"])
+            if not self.incidents and not self.running:
+                set_status(self.reports, "SLEEPING", incident.get("report"))
+        self.save()
+
+    # --- running ----------------------------------------------------------------
+    def work(self):
+        while True:
+            generation, incident = self.queue.get()
+            if generation != self.generation:
+                continue
+            self.running = incident["signal"]["id"]
+            try:
+                result = Investigation(incident["signal"], lambda m, limits: LiveSource(self.config["platform"], m, limits),
+                                       self.config, cancelled=lambda g=generation: g != self.generation).run()
+                incident["report"] = result["id"]
+            except Exception:
+                traceback.print_exc()
+                self.say("the investigation could not run", incident=self.running)
+                set_status(self.reports, "SLEEPING")
+            incident["investigated"] = True
+            self.running = None
+            if generation != self.generation:
+                set_status(self.reports, "SLEEPING")
+
+    def run(self):
+        set_status(self.reports, "SLEEPING")
+        self.say("watching")
+        threading.Thread(target=self.work, daemon=True).start()
+        while True:
+            began = time.monotonic()
+            try:
+                symptoms = self.look()
+                self.failures = 0
+            except Exception as exc:
+                self.failures += 1
+                print(f"look failed: {type(exc).__name__}: {self.masker.text(exc)[:200]}", flush=True)
+                symptoms = self.tail.poll()
+                if self.failures * self.rules["every_seconds"] >= 20:
+                    symptoms.append(symptom("connectivity", "database", "the database cannot be read", self.masker.text(exc)[:200]))
+            self.handle(symptoms)
+            time.sleep(max(0.5, self.rules["every_seconds"] - (time.monotonic() - began)))
+
+
+if __name__ == "__main__":
+    Watcher(yaml.safe_load(CONFIG.read_text())).run()

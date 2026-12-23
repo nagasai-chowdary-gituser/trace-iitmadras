@@ -1,8 +1,13 @@
--- Two hours of ordinary history so that normal ranges exist from the first minute.
+-- Ordinary history, so that normal ranges exist from the first live run.
+CREATE TEMP TABLE cycles ON COMMIT DROP AS
+SELECT n, now() - make_interval(secs => :interval * (:runs + 1 - n)) AS at, 34 + floor(random() * 12)::int AS cnt
+FROM generate_series(1, :runs) n;
+
 INSERT INTO ops.job_runs (job, started_at, finished_at, status, rows_in, rows_out, code_version)
-SELECT j.job, m + j.off, m + j.off + interval '1 second', 'success', 0, 0, 'backfill'
-FROM generate_series(date_trunc('minute', now()) - interval '120 minutes',
-                     date_trunc('minute', now()) - interval '1 minute', interval '1 minute') m
+SELECT j.job, c.at + j.off, c.at + j.off + interval '1 second', 'success',
+       CASE WHEN j.job = 'orders' THEN 0 ELSE c.cnt END,
+       CASE WHEN j.job = 'delivery_dashboard' THEN 4 ELSE c.cnt END, 'backfill'
+FROM cycles c
 CROSS JOIN (VALUES ('orders', interval '1 second'), ('payments', interval '3 seconds'),
                    ('shipments', interval '7 seconds'), ('delivery_dashboard', interval '9 seconds')) j(job, off)
 ORDER BY 2;
@@ -12,9 +17,8 @@ SELECT 'Customer ' || (r.run_id * 100 + n), 'customer' || (r.run_id * 100 + n) |
        '+91-98' || lpad((random() * 99999999)::int::text, 8, '0'),
        (ARRAY['north','south','east','west'])[1 + floor(random() * 4)::int],
        round((200 + random() * 4800)::numeric, 2), 'INR', r.started_at, r.run_id
-FROM (SELECT *, 34 + floor(random() * 12)::int AS cnt FROM ops.job_runs WHERE job = 'orders') r
-CROSS JOIN LATERAL generate_series(1, r.cnt) n
-ORDER BY r.run_id;
+FROM ops.job_runs r CROSS JOIN LATERAL generate_series(1, r.rows_out) n
+WHERE r.job = 'orders' ORDER BY r.run_id;
 
 INSERT INTO payments (order_id, amount, currency, status, paid_at)
 SELECT order_id, amount, currency, 'captured', created_at + interval '2 seconds' FROM orders ORDER BY order_id;
@@ -29,7 +33,6 @@ FROM ops.job_runs r JOIN shipments s
   ON s.shipped_at > r.started_at - interval '5 minutes' AND s.shipped_at <= r.started_at
 WHERE r.job = 'delivery_dashboard' GROUP BY 1, 2 ORDER BY 1;
 
-UPDATE ops.job_runs r SET rows_in = CASE WHEN job = 'orders' THEN 0 ELSE c.n END,
-       rows_out = CASE WHEN job = 'delivery_dashboard' THEN 4 ELSE c.n END
-FROM (SELECT date_trunc('minute', created_at) m, count(*) n FROM orders GROUP BY 1) c
-WHERE date_trunc('minute', r.started_at) = c.m;
+UPDATE ops.job_runs r SET rows_in = d.parcels
+FROM (SELECT snapshot_at, sum(parcels) AS parcels FROM delivery_dashboard GROUP BY 1) d
+WHERE r.job = 'delivery_dashboard' AND d.snapshot_at = r.started_at;

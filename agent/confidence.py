@@ -1,5 +1,20 @@
 """Confidence worked out from the evidence. The model is never asked for a number."""
-from agent.sources.live import parse_time
+from agent.evidence import parse_time
+
+
+def timing(diagnosis):
+    """Uses only the triggering change of the current incident, never earlier incidents."""
+    cause = next((parse_time(t["time"]) for t in diagnosis["timeline"] if t["role"] == "cause"), None)
+    good, bad = (parse_time(diagnosis[k]["time"]) if diagnosis[k] else None for k in ("last_good", "first_bad"))
+    if not cause:
+        return 0, "no triggering change was timed"
+    if not bad:
+        return 0, "the start of the incident is unknown"
+    if cause > bad:
+        return 0, "the change came after the incident began"
+    if good and good <= cause:
+        return 0.15, "the change falls between the last good and the first bad observation"
+    return 0.07, "the change came first, but healthy results followed it" if good else "the change came first, but the last good time is unknown"
 
 
 def score(diagnosis, evidence, lineage, availability, problems, doubter=None, replay=None):
@@ -14,11 +29,8 @@ def score(diagnosis, evidence, lineage, availability, problems, doubter=None, re
     kinds = sorted({e["kind"] for e in good if e["kind"] != "lineage"})
     add("Independent kinds of evidence", min(len(kinds), 4) * 0.0625, 0.25, ", ".join(kinds) or "none")
 
-    causes = [parse_time(t["time"]) for t in diagnosis["timeline"] if t["role"] == "cause"]
-    effects = [parse_time(t["time"]) for t in diagnosis["timeline"] if t["role"] == "effect"]
-    ordered = bool(causes and effects) and min(causes) <= min(effects)
-    add("Cause comes before effect", 0.15 if ordered else 0, 0.15,
-        "checked from cited times" if ordered else "not shown by the timeline")
+    points, why = timing(diagnosis)
+    add("The change fits the start of the incident", points, 0.15, why)
 
     start, end = (lineage.find(root["component"]), lineage.find(diagnosis["symptom_component"])) if lineage else (None, None)
     linked = bool(start and end) and (start == end or start in {n for n, _ in lineage.reach(end, "upstream")})

@@ -1,5 +1,6 @@
-"""First start only: create the company's own Git repository, database roles and history."""
+"""Creates the company's Git repository, database and history, and can rebuild all three from nothing."""
 import os
+import re
 import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -8,10 +9,10 @@ from pathlib import Path
 from psycopg import sql
 
 from company_platform.migrate import apply_migrations
-from company_platform.settings import LOG_DIR, REPO, admin_conn
+from company_platform.settings import INTERVAL, LOG_DIR, REPO, admin_conn, cycle_lock
 
 SEED = Path(__file__).parent / "repo"
-HISTORY_MINUTES = 120
+HISTORY_RUNS = 120
 SERVICE_ROLES = ["svc_orders", "svc_payments", "svc_shipments", "svc_dashboard"]
 
 
@@ -48,6 +49,9 @@ def seed_repo():
                 shutil.copytree(src, dst, dirs_exist_ok=True)
             else:
                 shutil.copy(src, dst)
+        settings = REPO / "config" / "platform.yaml"
+        if settings.exists():
+            settings.write_text(re.sub(r"every_seconds: \d+", f"every_seconds: {INTERVAL}", settings.read_text()))
         git("add", "-A")
         git("commit", "-m", message, when=now - timedelta(days=days))
 
@@ -64,11 +68,39 @@ def seed_database():
         conn.execute("ALTER ROLE agent_ro SET statement_timeout = '5s'")
     apply_migrations()
     with admin_conn() as conn:
-        conn.execute((Path(__file__).parent / "backfill.sql").read_text(),
-                     prepare=False)
+        script = (Path(__file__).parent / "backfill.sql").read_text()
+        conn.execute(script.replace(":interval", str(INTERVAL)).replace(":runs", str(HISTORY_RUNS)), prepare=False)
+        conn.execute("TRUNCATE ops.ddl_audit")  # keep the generator itself out of the audit trail
+
+
+def _empty(folder):
+    for item in folder.iterdir():
+        shutil.rmtree(item) if item.is_dir() and not item.is_symlink() else item.unlink()
+
+
+def rebuild():
+    """Throw away the database, logs and Git history, then create them again. No earlier event survives."""
+    with cycle_lock():
+        name = os.environ["DB_NAME"]
+        with admin_conn(dbname="postgres", autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+            for role in [*SERVICE_ROLES, "agent_ro"]:
+                conn.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
+            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+        _empty(REPO)
+        _empty(LOG_DIR)
+        seed_repo()
+        seed_database()
+
+
+def interval_changed():
+    settings = REPO / "config" / "platform.yaml"
+    return settings.exists() and f"every_seconds: {INTERVAL}\n" not in settings.read_text()
 
 
 def run():
     LOG_DIR.mkdir(parents=True, exist_ok=True)
+    if interval_changed():  # history made at another pace would give wrong normal ranges
+        rebuild()
     seed_repo()
     seed_database()

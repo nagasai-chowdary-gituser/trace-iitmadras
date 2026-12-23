@@ -30,6 +30,9 @@ def markdown(r):
     out += ["", "## Timeline (UTC)", "", "| Time | Event | Role | Evidence |", "|---|---|---|---|"]
     out += [f"| {t['time']} | {t['event'].replace('|', '/')} | {t['role']} | {t['evidence_id']} |"
             for t in sorted(d["timeline"], key=lambda t: t["time"])]
+    marks = [f"{label}: {d[key]['time']} [{d[key]['evidence_id']}]" for key, label in
+             (("last_good", "Last good"), ("first_bad", "First bad")) if d[key]]
+    out += ["", ". ".join(marks)] if marks else []
     out += ["", "## Downstream impact", ""]
     out += [f"- **{i['component']}** ({i['basis']}): {i['impact']} {_cites(i['evidence'])}" for i in d["downstream_impact"]] or ["None found."]
     out += ["", "## Explanations considered", ""]

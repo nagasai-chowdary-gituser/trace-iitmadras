@@ -8,6 +8,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql as pgsql
 
+from agent.evidence import parse_time
 from agent.lineage import Lineage
 from agent.sources.base import Source, Unavailable
 
@@ -21,16 +22,6 @@ def show(value):
     if isinstance(value, date):
         return value.isoformat()
     return "NULL" if value is None else str(value)
-
-
-def parse_time(text):
-    if not text:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(text).strip().replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise ValueError(f"not an ISO 8601 time: {text}") from exc
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 def matcher(pattern):
@@ -87,12 +78,16 @@ class LiveSource(Source):
         return "\n".join([head, *(text for _, text in chosen)])
 
     # --- database -------------------------------------------------------------
-    def _query(self, query, params=None):
+    def connect(self):
         db = self.config["database"]
-        with psycopg.connect(host=os.environ[db["host_env"]], dbname=os.environ[db["name_env"]],
-                             user=os.environ[db["user_env"]], password=os.environ[db["password_env"]],
-                             connect_timeout=5, options="-c statement_timeout=5000 -c timezone=UTC") as conn:
-            conn.read_only = True
+        conn = psycopg.connect(host=os.environ[db["host_env"]], dbname=os.environ[db["name_env"]],
+                               user=os.environ[db["user_env"]], password=os.environ[db["password_env"]],
+                               connect_timeout=5, options="-c statement_timeout=5000 -c timezone=UTC")
+        conn.read_only = True
+        return conn
+
+    def _query(self, query, params=None):
+        with self.connect() as conn:
             cursor = conn.execute(query, params)
             names = [c.name for c in cursor.description or []]
             rows = cursor.fetchmany(self.limits["sql_rows"] + 1) if names else []

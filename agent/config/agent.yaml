@@ -14,6 +14,19 @@ platform:
     status_column: status
     time_column: started_at
 
+watcher:
+  every_seconds: 3
+  error_levels: [ERROR, CRITICAL, FATAL]
+  healthy_statuses: [success, succeeded, completed, ok]
+  active_statuses: [running, queued, pending, started]
+  count_columns: [rows_out]
+  ignore_schemas: [ops]
+  low_ratio: 0.5          # below half the usual row count
+  high_ratio: 3           # above three times the usual row count
+  confirm_runs: 2         # unusual counts must repeat; failures and nulls need no repeat
+  null_jump: 0.2          # share of nulls above the usual share
+  max_incidents_per_hour: 12
+
 limits:
   tool_calls: 30
   total_tokens: 400000

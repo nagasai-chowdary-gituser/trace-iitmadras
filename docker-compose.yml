@@ -66,6 +66,20 @@ services:
     depends_on:
       company-app: {condition: service_healthy}
 
+  agent-console:
+    build:
+      context: .
+      dockerfile: console/Dockerfile
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - company_logs:/company/logs:ro
+      - ./reports:/reports:ro
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [console]
+
 volumes:
   company_db:
   company_repo:
@@ -74,3 +88,4 @@ volumes:
 networks:
   company:
   observe:
+  console:

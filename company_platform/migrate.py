@@ -12,9 +12,10 @@ def log(message, level="INFO"):
 
 def apply_migrations():
     with admin_conn() as conn:
-        conn.execute("CREATE SCHEMA IF NOT EXISTS ops")
-        conn.execute("CREATE TABLE IF NOT EXISTS ops.schema_migrations "
-                     "(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())")
+        if not conn.execute("SELECT to_regclass('ops.schema_migrations')").fetchone()[0]:
+            conn.execute("CREATE SCHEMA IF NOT EXISTS ops")
+            conn.execute("CREATE TABLE ops.schema_migrations "
+                         "(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())")
         done = {r[0] for r in conn.execute("SELECT name FROM ops.schema_migrations")}
         conn.commit()
         for path in sorted((REPO / "db" / "migrations").glob("*.sql")):

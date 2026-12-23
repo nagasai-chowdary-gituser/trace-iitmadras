@@ -15,7 +15,7 @@ def run_cycle():
         for job in jobs:
             module = job["code"].removesuffix(".py").replace("/", ".")
             result = subprocess.run([sys.executable, "-m", module], cwd=REPO,
-                                    capture_output=True, text=True, timeout=INTERVAL)
+                                    capture_output=True, text=True, timeout=max(60, INTERVAL))
             if result.returncode:
                 log(f"job {job['name']} exited with code {result.returncode}", "WARNING")
 

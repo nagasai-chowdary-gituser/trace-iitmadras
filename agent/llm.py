@@ -7,7 +7,7 @@ import openai
 
 class Model:
     def __init__(self, max_output_tokens):
-        self.client = openai.OpenAI(max_retries=4, timeout=120)
+        self.client = openai.OpenAI(max_retries=1, timeout=120)
         self.name = os.environ.get("OPENAI_MODEL") or "gpt-6.1-terra"
         self.effort = os.environ.get("OPENAI_REASONING_EFFORT") or None
         self.max_output_tokens = max_output_tokens
@@ -42,7 +42,8 @@ class Model:
 
     def _stream(self, request, progress):
         """Read the answer as it is produced. A dropped stream is retried; nothing has been acted on yet."""
-        for attempt in range(3):
+        waits = [2, 4, 8, 15, 20, 30]  # rides out a network drop of over a minute
+        for attempt in range(len(waits) + 1):
             doing, text = "thinking", ""
             progress(doing, text)
             try:
@@ -60,6 +61,7 @@ class Model:
                     progress(doing, text)
                 raise ConnectionError("the model stream ended early")
             except (openai.APIConnectionError, ConnectionError, OSError):
-                if attempt == 2:
+                if attempt == len(waits):
                     raise
-                time.sleep(2 ** attempt)
+                progress(f"waiting for the connection to the model, attempt {attempt + 2}", "")
+                time.sleep(waits[attempt])

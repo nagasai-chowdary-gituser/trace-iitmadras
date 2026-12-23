@@ -170,7 +170,7 @@ class Watcher:
             tables = self._tables(conn)
             self.watching = {"jobs": sorted({r[0] for r in rows}), "tables": sorted(".".join(t) for t in tables),
                              "logs": sorted(p.name for p in self.tail.offsets), "every_seconds": self.rules["every_seconds"],
-                             "job_interval_seconds": round(self.interval)}
+                             "job_interval_seconds": round(self.interval), "lineage": self._edges()}
             for table, (stamp, nullable) in tables.items():
                 try:
                     with conn.transaction():
@@ -179,6 +179,12 @@ class Watcher:
                     print(f"skipped {'.'.join(table)}: {type(exc).__name__}", flush=True)
         # Log errors come first because they carry the most telling description of the symptom.
         return self.tail.poll() + found
+
+    def _edges(self):
+        try:
+            return sorted(self.source.lineage().edges)
+        except Exception:
+            return []
 
     def _tables(self, conn):
         tables = {}
@@ -300,6 +306,13 @@ class Watcher:
                 result = Investigation(incident["signal"], lambda m, limits: LiveSource(self.config["platform"], m, limits),
                                        self.config, cancelled=lambda g=generation: g != self.generation).run()
                 incident["report"] = result["id"]
+                if "ConnectionError" in (result["error"] or "") and incident.get("tries", 0) < 2:
+                    incident["tries"] = incident.get("tries", 0) + 1
+                    self.say("the model could not be reached, trying again in 30 s", incident=self.running)
+                    self.running = None
+                    time.sleep(30)
+                    self.queue.put((generation, incident))
+                    continue
             except Exception:
                 traceback.print_exc()
                 self.say("the investigation could not run", incident=self.running)

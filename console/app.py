@@ -5,15 +5,18 @@ import os
 import re
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from console.masking import Masker
 
 LOGS = Path(os.environ.get("COMPANY_LOGS", "/company/logs"))
 REPORTS = Path(os.environ.get("REPORTS", "/reports"))
-STARTING_LINES = 150
+HERE = Path(__file__).resolve().parent
+STARTING_LINES = 200
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/ui", StaticFiles(directory=HERE.parent / "ui"))
 
 
 class Tail:
@@ -55,7 +58,7 @@ def message(kind, **data):
 
 async def stream():
     masker, logs = Masker(), {}
-    watcher, status, trace, incident, live = Tail(REPORTS / ".watcher" / "events.jsonl"), None, None, None, None
+    status = trace = incident = live = watcher = None
     first, idle = True, 0
     yield message("hello")
     while True:
@@ -65,28 +68,34 @@ async def stream():
         for path, tail in logs.items():
             new, again = tail.read()
             restarted |= again
-            lines += new
+            lines += [(path.stem, text) for text in new]
         if restarted:
             out.append(message("logs_reset"))
-        lines.sort(key=lambda text: text[:20])
-        for text in lines[-STARTING_LINES:] if first else lines:
+        lines.sort(key=lambda item: item[1][:20])
+        batch = []
+        for name, text in lines[-STARTING_LINES:] if first else lines:
             level = re.search(r"\b(ERROR|CRITICAL|FATAL|WARNING|WARN)\b", text[:60])
-            out.append(message("log", text=masker.text(text), level=level[1] if level else "INFO"))
-        events, again = watcher.read()
-        if again:
-            out.append(message("watch_reset"))
-        out += [message("watch", event=json.loads(e)) for e in events]
+            batch.append({"text": masker.text(text), "level": level[1] if level else "INFO", "source": name})
+        if batch:
+            out.append(message("logs", lines=batch))
+        state = read_json(REPORTS / ".watcher" / "state.json")
+        if state and state != watcher:
+            watcher = state
+            out.append(message("watcher", watching=state.get("watching"), looked_at=state.get("looked_at"), queue=[
+                i["signal"] for i in state["incidents"] if not i["investigated"] and i["signal"]["id"] != state.get("running")],
+                also=[k for i in state["incidents"] if i["signal"]["id"] == state.get("running") for k in i["signal"].get("also_seen", [])]))
         current = read_json(REPORTS / "status.json")
         if current and current != status:
             status = current
             if status.get("incident") != incident:
                 incident = status.get("incident")
-                safe = incident and re.fullmatch(r"[A-Za-z0-9_-]+", incident)
-                trace = Tail(REPORTS / incident / "trace.jsonl") if safe else None
+                trace = Tail(folder(incident) / "trace.jsonl") if incident and folder(incident) else None
                 out.append(message("incident", id=incident))
             out.append(message("status", **status))
         if trace:
-            out += [message("trace", event=json.loads(e)) for e in trace.read()[0]]
+            events = [json.loads(e) for e in trace.read()[0]]
+            if events:
+                out.append(message("trace", events=events))
             now = read_json(trace.path.with_name("live.json"))
             if now != live:
                 live = now
@@ -100,11 +109,43 @@ async def stream():
         await asyncio.sleep(0.25)
 
 
+def folder(name):
+    """The report folder, or None if the name is not a plain folder name."""
+    return REPORTS / name if re.fullmatch(r"[A-Za-z0-9_-]+", name or "") and (REPORTS / name).is_dir() else None
+
+
 @app.get("/")
 def page():
-    return FileResponse(Path(__file__).parent / "index.html")
+    return FileResponse(HERE / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/stream")
 def events():
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/incidents")
+def incidents():
+    """Finished reports, newest first."""
+    found = []
+    for path in REPORTS.glob("*/diagnosis.json"):
+        r = read_json(path)
+        if r and "diagnosis" in r:
+            found.append({"id": path.parent.name, "at": path.stat().st_mtime, "title": r["diagnosis"]["title"],
+                          "verdict": r["diagnosis"]["verdict"], "confidence": r["confidence"]["score"], "seconds": r["usage"]["seconds"]})
+    return sorted(found, key=lambda r: -r["at"])[:200]
+
+
+@app.get("/incidents/{name}")
+def incident(name: str):
+    path = folder(name)
+    if not path or not (path / "trace.jsonl").is_file():
+        raise HTTPException(404)
+    return [json.loads(line) for line in (path / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+@app.get("/console.{kind}")
+def asset(kind: str):
+    if kind not in ("css", "js"):
+        raise HTTPException(404)
+    return FileResponse(HERE / f"console.{kind}", headers={"Cache-Control": "no-cache"})

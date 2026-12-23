@@ -47,7 +47,7 @@ DIAGNOSIS = note(
     verdict=enum(VERDICTS), domain=enum(DOMAINS), severity=enum(SEVERITIES), title=S,
     summary={"type": "string", "description": "Two or three plain sentences"},
     symptom_component={"type": "string", "description": "The one job or dataset where the symptom was seen, named as in the lineage"},
-    root_cause=obj(statement=S, component={"type": "string", "description": "The one job, dataset or service where the fault was introduced, named as in the lineage if it is there. If the cause sits in a file or setting, name the job that uses it"},
+    root_cause=obj(statement={"type": "string", "description": "One plain sentence, at most 30 words: what changed or broke, and how it led to the symptom"}, component={"type": "string", "description": "The one job, dataset or service where the fault was introduced, named as in the lineage if it is there. If the cause sits in a file or setting, name the job that uses it"},
                    change_ref={"type": ["string", "null"], "description": "Commit ID of the triggering change, or the exact database statement if it was not a commit, copied from the evidence; null if no change caused it"},
                    evidence=arr(CITE)),
     last_good=MOMENT, first_bad=MOMENT,

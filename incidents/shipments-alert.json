@@ -1,8 +1,0 @@
-{
-  "id": "manual-example",
-  "detected_at": "2026-12-23T15:38:07Z",
-  "source": "job_status",
-  "entity": "shipments",
-  "symptom": "job run failed",
-  "observed": "2026-12-23T15:38:07Z ERROR shipments run=491 cannot calculate insurance premium for 82 of 82 parcels: declared value is missing"
-}

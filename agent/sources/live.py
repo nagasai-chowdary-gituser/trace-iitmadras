@@ -1,7 +1,7 @@
 """Read-only view of a running platform: mounted logs and repo, plus a SELECT-only database user."""
 import os
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg
@@ -167,8 +167,29 @@ class LiveSource(FileTree, Source):
             raise ValueError("give a commit ID or a database statement from list_changes")
         return "\n".join(f"{show(at)} | {user} | {squash(text)[:3000]}" for at, user, text in hits[-5:])
 
-    def replay_plan(self, change_ref):
-        """What the sandbox has to leave out. None if the change cannot be identified."""
+    def replay_plan(self, change_ref, as_of=None):
+        """What the sandbox has to leave out. None if the change cannot be identified.
+
+        as_of: when the alert was raised. The copy is taken from that moment, so an unrelated change made later
+        cannot disturb the comparison.
+        """
+        plan = self._undo(change_ref)
+        as_of = parse_time(as_of) + timedelta(seconds=1) if as_of else None  # alert times are whole seconds
+        if not plan or not as_of:
+            return plan
+        undo, times = plan["undo"], [at for at, _, _ in self._database_changes()]
+        state = self._git("log", "-n1", "--format=%H", f"--before={as_of.isoformat()}").strip()
+        if not state:
+            return plan
+        if "commit" in undo:
+            if undo["commit"] not in self._git("rev-list", state).split():
+                return plan
+        elif times[undo["statement"]] > as_of:
+            return plan
+        plan["statements"] = [s for s, at in zip(plan["statements"], times) if at <= as_of]
+        return {**plan, "state": state}
+
+    def _undo(self, change_ref):
         statements = [{"at": show(at), "statement": text} for at, _, text in self._database_changes()]
         word = COMMIT.search(change_ref or "")
         for candidate in ([change_ref] if change_ref and COMMIT.fullmatch(change_ref) else [word[0]] if word and len(word[0]) >= 7 else []):

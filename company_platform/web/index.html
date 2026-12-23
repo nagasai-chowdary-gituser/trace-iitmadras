@@ -56,7 +56,7 @@ td.bad{color:var(--bad);font-weight:600}td.wait{color:var(--dim)}td.done{color:v
 #chart{flex:1;min-height:0;position:relative}
 #chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 #chart text{font-size:var(--small);fill:var(--dim)}
-.key{display:flex;gap:var(--s4);white-space:nowrap}.key span:before{content:"";display:inline-block;width:1.25rem;height:3px;margin-right:var(--s2);vertical-align:middle;background:var(--k)}
+.key{display:flex;gap:var(--s4);white-space:nowrap}.key span:before{content:"";display:inline-block;width:1.25rem;height:3px;margin-right:var(--s2);vertical-align:middle;background:var(--k)}.key span:first-child:before{height:7px;opacity:.45}
 #tip{position:absolute;pointer-events:none;background:var(--ink);color:#fff;padding:var(--s2) var(--s3);border-radius:4px;font-size:var(--small);white-space:nowrap}
 aside{width:25rem;background:var(--paper);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:auto;padding:var(--s4) var(--s5)}
 aside>div:first-child{display:flex;justify-content:space-between;align-items:center}
@@ -120,7 +120,8 @@ function orders(d){
   $('waiting').textContent=d.waiting?`${num(d.waiting)} orders without a parcel yet`:'Every order has a parcel';
   $('orders').replaceChildren(...d.orders.map(o=>{
     const pay=!o.paid?['wait','Waiting']:o.no_amount?['bad','No amount']:['done','Captured'],box=o.shipped?['done','Dispatched']:o.paid?['bad','Held']:['wait','Waiting'];
-    return el('tr','',el('td','',String(o.order_id)),el('td','',time(o.created_at)),el('td','',o.region[0].toUpperCase()+o.region.slice(1)),el('td','n',o.amount==null?'':o.amount.toLocaleString('en',{minimumFractionDigits:2})),el('td',...pay),el('td',...box))}))}
+    return el('tr','',el('td','',String(o.order_id)),el('td','',time(o.created_at)),el('td','',o.region[0].toUpperCase()+o.region.slice(1)),el('td','n',o.amount==null?'':o.amount.toLocaleString('en',{minimumFractionDigits:2})),el('td',...pay),el('td',...box))}));
+  const end=$('orders').closest('.rows').getBoundingClientRect().bottom;for(const r of $('orders').children)r.style.visibility=r.getBoundingClientRect().bottom>end+1?'hidden':''}
 function chart(points){
   const box=$('chart'),W=box.clientWidth,H=box.clientHeight;if(points.length<2||H<60)return;
   const L=36,R=8,T=12,B=26,max=Math.max(10,...points.flatMap(p=>[p.orders,p.shipments||0])),step=max>400?200:max>150?50:max>60?25:10,top=Math.ceil(max/step)*step;

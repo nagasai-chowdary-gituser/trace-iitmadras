@@ -204,7 +204,7 @@ class Investigation:
             self.replay_note = "skipped: no triggering change was identified"
         else:
             try:
-                plan = self.source.replay_plan(change)
+                plan = self.source.replay_plan(change, self.signal.get("detected_at"))
             except Exception as exc:
                 self.trace.write("error", message=f"replay plan: {exc}")
             if not plan:

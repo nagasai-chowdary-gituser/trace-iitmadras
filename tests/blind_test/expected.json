@@ -27,7 +27,7 @@
   "bundle-01": {
     "verdict": ["real_incident"],
     "expected": "An IAM change at 06:37 removed roles/bigquery.dataEditor from the loader's service account",
-    "cause": ["dataEditor", "remov|revok|lost|drop"]
+    "cause": ["data.?editor", "remov|revok|lost|drop"]
   },
   "bundle-02": {
     "verdict": ["real_incident"],

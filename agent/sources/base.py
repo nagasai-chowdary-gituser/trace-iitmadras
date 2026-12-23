@@ -45,7 +45,7 @@ class Source:
     def lineage(self):
         self._missing("lineage")
 
-    def replay_plan(self, change_ref):
+    def replay_plan(self, change_ref, as_of=None):
         return None
 
     def notes(self):

@@ -137,7 +137,7 @@ class Case {
     const chain = el('div', '', el('h3', '', calm ? 'Why the numbers changed' : 'From cause to symptom'),
       e.causal_chain.length ? el('ol', 'chain', e.causal_chain.map(s => el('li', '', el('b', '', s.component), s.step, this.cites(s.evidence)))) : el('p', 'meta', 'No proven chain.'));
     const v = el('div', `verdict ${e.verdict}`, el('p', 'kind', VERDICT[e.verdict]), el('h2', say.length > 190 ? 'long' : '', say, this.cites(e.root_cause.evidence)),
-      el('p', 'meta', el('b', '', cap(words(e.domain))), `, severity ${e.severity}`, e.root_cause.change_ref ? [', triggering change ', el('b', '', e.root_cause.change_ref)] : null));
+      el('p', 'meta', el('b', '', calm ? 'No fix needed' : cap(words(e.domain))), calm ? null : `, severity ${e.severity}`, e.root_cause.change_ref ? [calm ? ', explained by change ' : ', triggering change ', el('b', '', e.root_cause.change_ref)] : null));
     const map = this.map(e.causal_path, calm); if (map && !open) v.append(el('div', 'block', el('h3', '', calm ? 'Where it shows' : 'Failure map'), map));
     v.append(el('div', 'pair', score, chain));
     if (e.replay?.comparison?.length) v.append(el('div', 'block', el('h3', '', `Replay proof: ${e.replay.outcome}`), this.compare(e.replay)));

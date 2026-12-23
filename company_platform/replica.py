@@ -2,7 +2,7 @@
 
 Used only inside the sandbox container. It has its own Postgres, starts from an empty database, creates its own
 orders and never connects to the real platform. Reads a plan from standard input:
-{"undo": {"commit": "..."} or {"statement": index}, "statements": [{"statement": "..."}]}
+{"undo": {"commit": "..."} or {"statement": index}, "statements": [{"statement": "..."}], "state": commit to start from}
 """
 import json
 import os
@@ -67,6 +67,8 @@ def variant(name, title, plan, undo):
     logs.mkdir(parents=True)
     shutil.copytree(SOURCE, repo)
     env = {**os.environ, "PLATFORM_REPO": str(repo), "PLATFORM_LOG_DIR": str(logs)}
+    if plan.get("state"):
+        subprocess.run(["git", "-C", str(repo), "checkout", "-q", "-f", plan["state"]], check=True, capture_output=True, text=True)
     if undo and "commit" in undo:
         done = subprocess.run(["git", "-C", str(repo), "revert", "--no-commit", undo["commit"]], capture_output=True, text=True)
         if done.returncode:

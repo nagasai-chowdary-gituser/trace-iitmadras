@@ -1,0 +1,8 @@
+{
+  "jobs": [
+    {"name": "orders", "code": "jobs/orders.py", "reads": [], "writes": ["public.orders"]},
+    {"name": "payments", "code": "jobs/payments.py", "reads": ["public.orders", "payment_provider_api"], "writes": ["public.payments"]},
+    {"name": "shipments", "code": "jobs/shipments.py", "reads": ["public.payments"], "writes": ["public.shipments"]},
+    {"name": "delivery_dashboard", "code": "jobs/delivery_dashboard.py", "reads": ["public.shipments"], "writes": ["public.delivery_dashboard"]}
+  ]
+}

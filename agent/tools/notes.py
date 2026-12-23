@@ -1,0 +1,56 @@
+"""Structured notes the model must file: triage, hypotheses and the final diagnosis."""
+
+DOMAINS = ["data_pipeline_failure", "schema_or_data_contract_change", "sql_or_transformation_error",
+           "cloud_service_degradation_or_misconfiguration", "authentication_permissions_connectivity",
+           "infrastructure_or_configuration_change", "api_failure_rate_limit_dependency",
+           "data_quality_or_unexpected_source_data", "framework_or_application_code_defect", "other"]
+SEVERITIES = ["critical", "high", "medium", "low", "none"]
+VERDICTS = ["real_incident", "false_alarm", "inconclusive"]
+
+
+def obj(**props):
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+def arr(items):
+    return {"type": "array", "items": items}
+
+
+def enum(values):
+    return {"type": "string", "enum": values}
+
+
+S = {"type": "string"}
+MAYBE = {"type": ["string", "null"]}
+CITE = obj(id={"type": "string", "description": "Evidence ID, such as E3"},
+           quote={"type": "string", "description": "Short text copied exactly from that evidence, on one line, no ellipsis"})
+
+
+def note(name, description, **props):
+    return {"type": "function", "name": name, "description": description, "strict": True, "parameters": obj(**props)}
+
+
+TRIAGE = note("record_triage", "File the first assessment. Can be filed again if evidence changes it.",
+              assessment=enum(["real_incident", "likely_false_alarm", "unclear"]), domain=enum(DOMAINS),
+              severity=enum(SEVERITIES), reason=S)
+
+HYPOTHESES = note("record_hypotheses", "File the current list of competing explanations and what would prove or disprove each.",
+                  hypotheses=arr(obj(statement=S, test=S, status=enum(["open", "supported", "rejected"]))))
+
+DIAGNOSIS = note(
+    "submit_diagnosis", "File the final diagnosis. Every claim needs citations, which are checked by code.",
+    verdict=enum(VERDICTS), domain=enum(DOMAINS), severity=enum(SEVERITIES), title=S,
+    summary={"type": "string", "description": "Two or three plain sentences"},
+    symptom_component={"type": "string", "description": "The one job or dataset where the symptom was seen, named as in the lineage"},
+    root_cause=obj(statement=S, component={"type": "string", "description": "The one job, dataset or service where the fault was introduced, named as in the lineage if it is there"},
+                   change_ref={"type": ["string", "null"], "description": "Commit ID or other identifier of the triggering change, exactly as shown in the evidence; null if no change caused it"},
+                   evidence=arr(CITE)),
+    causal_chain={"type": "array", "description": "From cause to symptom, in order",
+                  "items": obj(step=S, component=S, evidence=arr(CITE))},
+    timeline=arr(obj(time={"type": "string", "description": "ISO 8601 UTC time exactly as it appears in the evidence"},
+                     event=S, role=enum(["cause", "effect", "context"]), evidence_id=S)),
+    hypotheses=arr(obj(statement=S, status=enum(["confirmed", "rejected", "open"]), reason=S, evidence_ids=arr(S))),
+    downstream_impact=arr(obj(component=S, impact=S, basis=enum(["observed", "inferred"]), evidence=arr(CITE))),
+    missing_evidence=arr(S), recommended_fix=MAYBE)
+
+SPECS = [TRIAGE, HYPOTHESES, DIAGNOSIS]

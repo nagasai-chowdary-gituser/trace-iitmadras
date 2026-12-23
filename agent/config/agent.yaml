@@ -1,0 +1,29 @@
+# The agent's only link to the platform it investigates. Point these at another platform to reuse it.
+platform:
+  repo: /company/repo
+  logs: /company/logs
+  lineage_file: lineage.json          # path inside the repo; optional
+  database:
+    host_env: PLATFORM_DB_HOST
+    name_env: PLATFORM_DB_NAME
+    user_env: PLATFORM_DB_USER
+    password_env: PLATFORM_DB_PASSWORD
+  job_history:
+    table: ops.job_runs
+    job_column: job
+    status_column: status
+    time_column: started_at
+
+limits:
+  tool_calls: 30
+  total_tokens: 400000
+  model_turns: 24
+  seconds: 420
+  evidence_chars: 6000
+  sql_rows: 40
+  submit_attempts: 4
+
+model:
+  max_output_tokens: 12000
+
+reports_dir: /reports

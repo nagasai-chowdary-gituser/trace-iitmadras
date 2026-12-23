@@ -1,0 +1,12 @@
+GRANT USAGE ON SCHEMA ops TO svc_orders, svc_payments, svc_shipments, svc_dashboard, agent_ro;
+GRANT SELECT, INSERT, UPDATE ON ops.job_runs TO svc_orders, svc_payments, svc_shipments, svc_dashboard;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA ops, public TO svc_orders, svc_payments, svc_shipments, svc_dashboard;
+GRANT SELECT, INSERT ON orders TO svc_orders;
+GRANT SELECT ON orders TO svc_payments;
+GRANT SELECT, INSERT ON payments TO svc_payments;
+GRANT SELECT ON payments TO svc_shipments;
+GRANT SELECT, INSERT ON shipments TO svc_shipments;
+GRANT SELECT ON shipments TO svc_dashboard;
+GRANT SELECT, INSERT ON delivery_dashboard TO svc_dashboard;
+GRANT SELECT ON ALL TABLES IN SCHEMA public, ops TO agent_ro;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public, ops GRANT SELECT ON TABLES TO agent_ro;

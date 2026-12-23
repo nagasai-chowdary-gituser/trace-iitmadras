@@ -1,0 +1,8 @@
+{
+  "id": "shipments-failed",
+  "detected_at": "2026-12-23T15:12:36Z",
+  "source": "job_status",
+  "entity": "shipments",
+  "symptom": "job run failed",
+  "observed": "2026-12-23T15:12:36Z ERROR shipments run=547 cannot calculate insurance premium for 39 of 39 parcels: declared value is missing"
+}

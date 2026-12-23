@@ -1,0 +1,35 @@
+-- Two hours of ordinary history so that normal ranges exist from the first minute.
+INSERT INTO ops.job_runs (job, started_at, finished_at, status, rows_in, rows_out, code_version)
+SELECT j.job, m + j.off, m + j.off + interval '1 second', 'success', 0, 0, 'backfill'
+FROM generate_series(date_trunc('minute', now()) - interval '120 minutes',
+                     date_trunc('minute', now()) - interval '1 minute', interval '1 minute') m
+CROSS JOIN (VALUES ('orders', interval '1 second'), ('payments', interval '3 seconds'),
+                   ('shipments', interval '7 seconds'), ('delivery_dashboard', interval '9 seconds')) j(job, off)
+ORDER BY 2;
+
+INSERT INTO orders (customer_name, customer_email, customer_phone, region, amount, currency, created_at, run_id)
+SELECT 'Customer ' || (r.run_id * 100 + n), 'customer' || (r.run_id * 100 + n) || '@example.com',
+       '+91-98' || lpad((random() * 99999999)::int::text, 8, '0'),
+       (ARRAY['north','south','east','west'])[1 + floor(random() * 4)::int],
+       round((200 + random() * 4800)::numeric, 2), 'INR', r.started_at, r.run_id
+FROM (SELECT *, 34 + floor(random() * 12)::int AS cnt FROM ops.job_runs WHERE job = 'orders') r
+CROSS JOIN LATERAL generate_series(1, r.cnt) n
+ORDER BY r.run_id;
+
+INSERT INTO payments (order_id, amount, currency, status, paid_at)
+SELECT order_id, amount, currency, 'captured', created_at + interval '2 seconds' FROM orders ORDER BY order_id;
+
+INSERT INTO shipments (payment_id, region, insured_value, premium, status, shipped_at)
+SELECT p.payment_id, o.region, p.amount, round(p.amount * 0.012, 2), 'dispatched', p.paid_at + interval '4 seconds'
+FROM payments p JOIN orders o USING (order_id) ORDER BY p.payment_id;
+
+INSERT INTO delivery_dashboard (snapshot_at, region, parcels, insured_total)
+SELECT r.started_at, s.region, count(*), sum(s.insured_value)
+FROM ops.job_runs r JOIN shipments s
+  ON s.shipped_at > r.started_at - interval '5 minutes' AND s.shipped_at <= r.started_at
+WHERE r.job = 'delivery_dashboard' GROUP BY 1, 2 ORDER BY 1;
+
+UPDATE ops.job_runs r SET rows_in = CASE WHEN job = 'orders' THEN 0 ELSE c.n END,
+       rows_out = CASE WHEN job = 'delivery_dashboard' THEN 4 ELSE c.n END
+FROM (SELECT date_trunc('minute', created_at) m, count(*) n FROM orders GROUP BY 1) c
+WHERE date_trunc('minute', r.started_at) = c.m;

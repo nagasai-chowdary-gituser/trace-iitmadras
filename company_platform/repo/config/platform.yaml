@@ -1,0 +1,21 @@
+schedule:
+  every_seconds: 60
+
+orders:
+  min_per_run: 34
+  max_per_run: 45
+
+payments:
+  provider_url: http://127.0.0.1:4100/v1/charges
+  batch_size: 20
+  pause_seconds: 1.0
+  request_timeout_seconds: 10
+  max_per_run: 200
+
+shipments:
+  premium_rate: "0.012"
+  default_carrier: surface
+  max_per_run: 400
+
+dashboard:
+  window_minutes: 5

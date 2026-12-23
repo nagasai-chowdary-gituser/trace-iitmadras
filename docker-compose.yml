@@ -1,0 +1,76 @@
+name: self-healing-platform
+
+services:
+  company-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: company
+      POSTGRES_USER: platform_admin
+      POSTGRES_PASSWORD: ${COMPANY_DB_ADMIN_PASSWORD:-local-demo-admin}
+    volumes:
+      - company_db:/var/lib/postgresql/data
+    networks: [company, observe]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U platform_admin -d company"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  company-app:
+    build:
+      context: .
+      dockerfile: company_platform/Dockerfile
+    init: true
+    environment:
+      DB_HOST: company-db
+      DB_NAME: company
+      DB_ADMIN_USER: platform_admin
+      DB_ADMIN_PASSWORD: ${COMPANY_DB_ADMIN_PASSWORD:-local-demo-admin}
+      DB_SERVICE_PASSWORD: ${COMPANY_DB_SERVICE_PASSWORD:-local-demo-service}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD:-local-demo-agent}
+      JOB_INTERVAL_SECONDS: ${JOB_INTERVAL_SECONDS:-60}
+    volumes:
+      - company_repo:/srv/platform
+      - company_logs:/var/log/platform
+    ports: ["127.0.0.1:4000:4000"]
+    networks: [company]
+    depends_on:
+      company-db: {condition: service_healthy}
+
+  # The agent never shares a network with company-app, and has no Docker socket.
+  agent:
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in .env}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.1-terra}
+      OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-}
+      PLATFORM_DB_HOST: company-db
+      PLATFORM_DB_NAME: company
+      PLATFORM_DB_USER: agent_ro
+      PLATFORM_DB_PASSWORD: ${AGENT_DB_PASSWORD:-local-demo-agent}
+    volumes:
+      - company_repo:/company/repo:ro
+      - company_logs:/company/logs:ro
+      - ./incidents:/incidents:ro
+      - ./reports:/reports
+    extra_hosts: ["host.docker.internal:0.0.0.0"]
+    networks: [observe]
+    depends_on:
+      company-app: {condition: service_healthy}
+
+volumes:
+  company_db:
+  company_repo:
+  company_logs:
+
+networks:
+  company:
+  observe:

@@ -71,3 +71,14 @@ def test_control_page_is_unreachable(host):
 
 def test_no_docker_socket():
     assert not os.path.exists("/var/run/docker.sock")
+
+
+def test_watcher_can_check_every_table_of_the_live_platform(tmp_path):
+    from agent.watcher import Watcher
+    config = yaml.safe_load((ROOT / "agent/config/agent.yaml").read_text())
+    watcher = Watcher({**config, "reports_dir": str(tmp_path)})
+    checked = []
+    original = watcher._table
+    watcher._table = lambda conn, table, *rest: (original(conn, table, *rest), checked.append(".".join(table)))[0]
+    watcher.look()
+    assert checked and sorted(checked) == watcher.watching["tables"] and not watcher.skipped

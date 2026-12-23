@@ -128,7 +128,7 @@ class Watcher:
         self.tail = LogTail(config["platform"]["logs"], self.rules["error_levels"])
         self.incidents, self.database, self.interval = [], None, 60
         self.started, self.failures, self.running = time.time(), 0, None
-        self.watching = {}
+        self.watching, self.skipped = {}, {}
         self.generation, self.queue, self.recent = 0, queue.Queue(), deque()
         try:
             saved = json.loads(self.state_file.read_text())
@@ -175,8 +175,11 @@ class Watcher:
                 try:
                     with conn.transaction():
                         found += self._table(conn, table, stamp, nullable, clock, warm)
+                    self.skipped.pop(table, None)
                 except psycopg.Error as exc:  # for example a column renamed a moment ago; the next look will see it
-                    print(f"skipped {'.'.join(table)}: {type(exc).__name__}", flush=True)
+                    self.skipped[table] = self.skipped.get(table, 0) + 1
+                    if self.skipped[table] == 3:  # it lasts, so say that this table is not being watched
+                        self.say("a table cannot be checked", table=".".join(table), reason=type(exc).__name__)
         # Log errors come first because they carry the most telling description of the symptom.
         return self.tail.poll() + found
 
@@ -204,7 +207,7 @@ class Watcher:
         picks = [sql.SQL("count(*) FILTER (WHERE _n <= {k} AND {c} IS NULL), count(*) FILTER (WHERE _n > {k} AND {c} IS NULL)")
                  .format(k=RECENT_ROWS, c=sql.Identifier(c)) for c in nullable]
         row = conn.execute(sql.SQL(
-            "WITH t AS (SELECT {cols}row_number() OVER (ORDER BY {at} DESC) AS _n, {at} - lead({at}) OVER (ORDER BY {at} DESC) AS _gap "
+            "WITH t AS (SELECT {cols}{at}, row_number() OVER (ORDER BY {at} DESC) AS _n, {at} - lead({at}) OVER (ORDER BY {at} DESC) AS _gap "
             "FROM {t} ORDER BY {at} DESC LIMIT {limit}) "
             "SELECT max({at}), (SELECT extract(epoch FROM _gap) FROM t WHERE _gap IS NOT NULL ORDER BY _gap DESC OFFSET 2 LIMIT 1), "
             "count(*) FILTER (WHERE _n <= {k}), count(*) FILTER (WHERE _n > {k}){picks} FROM t").format(
@@ -306,7 +309,7 @@ class Watcher:
                 result = Investigation(incident["signal"], lambda m, limits: LiveSource(self.config["platform"], m, limits),
                                        self.config, cancelled=lambda g=generation: g != self.generation).run()
                 incident["report"] = result["id"]
-                if "ConnectionError" in (result["error"] or "") and incident.get("tries", 0) < 2:
+                if re.search("ConnectionError|TimeoutError|RateLimitError", result["error"] or "") and incident.get("tries", 0) < 2:
                     incident["tries"] = incident.get("tries", 0) + 1
                     self.say("the model could not be reached, trying again in 30 s", incident=self.running)
                     self.running = None

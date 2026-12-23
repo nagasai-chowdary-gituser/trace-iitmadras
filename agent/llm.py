@@ -7,7 +7,7 @@ import openai
 
 class Model:
     def __init__(self, max_output_tokens):
-        self.client = openai.OpenAI(max_retries=1, timeout=120)
+        self.client = openai.OpenAI(max_retries=0, timeout=60)  # seconds without any sign of life, not in total
         self.name = os.environ.get("OPENAI_MODEL") or "gpt-6.1-terra"
         self.effort = os.environ.get("OPENAI_REASONING_EFFORT") or None
         self.max_output_tokens = max_output_tokens
@@ -60,8 +60,8 @@ class Model:
                         raise RuntimeError(f"model error: {event.response.error}")
                     progress(doing, text)
                 raise ConnectionError("the model stream ended early")
-            except (openai.APIConnectionError, ConnectionError, OSError):
-                if attempt == len(waits):
+            except (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError, ConnectionError, OSError) as exc:
+                if attempt == len(waits) or getattr(exc, "code", None) == "insufficient_quota":
                     raise
                 progress(f"waiting for the connection to the model, attempt {attempt + 2}", "")
                 time.sleep(waits[attempt])

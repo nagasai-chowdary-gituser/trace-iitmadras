@@ -127,7 +127,7 @@ function chart(points){
   const x=i=>L+(W-L-R)*i/(points.length-1),y=v=>T+(H-T-B)*(1-v/top),line=k=>{let on=false;return points.map((p,i)=>p[k]==null?(on=false,''):`${on?'L':(on=true,'M')}${x(i).toFixed(1)} ${y(p[k]).toFixed(1)}`).join('')};
   let s='';for(let v=0;v<=top;v+=top/step>5?step*2:step)s+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#dfe6ec"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
   s+=`<text x="${L}" y="${H-4}">${time(points[0].at)}</text><text x="${W-R}" y="${H-4}" text-anchor="end">${time(points.at(-1).at)} UTC</text>`;
-  s+=`<path d="${line('orders')}" fill="none" stroke="#1f5fbf" stroke-width="2.5"/><path d="${line('shipments')}" fill="none" stroke="#c2570c" stroke-width="2.5"/><line id="hair" y1="${T}" y2="${H-B}" stroke="#526475" visibility="hidden"/>`;
+  s+=`<path d="${line('orders')}" fill="none" stroke="#1f5fbf" stroke-width="7" stroke-opacity=".45" stroke-linejoin="round"/><path d="${line('shipments')}" fill="none" stroke="#c2570c" stroke-width="2.5"/><line id="hair" y1="${T}" y2="${H-B}" stroke="#526475" visibility="hidden"/>`;
   box.innerHTML=`<svg role="img" aria-label="Orders in and parcels out for the last ${points.length} runs">${s}</svg><div id="tip" hidden></div>`;
   box.onmousemove=e=>{const i=Math.max(0,Math.min(points.length-1,Math.round((e.clientX-box.getBoundingClientRect().left-L)/(W-L-R)*(points.length-1)))),p=points[i],t=$('tip'),h=$('hair');
     h.setAttribute('x1',x(i));h.setAttribute('x2',x(i));h.setAttribute('visibility','visible');t.hidden=false;t.textContent=`${time(p.at)}: ${p.orders} orders in, ${p.shipments??'no'} parcels out`;t.style.left=Math.min(x(i)+10,W-t.offsetWidth)+'px';t.style.top='0'};

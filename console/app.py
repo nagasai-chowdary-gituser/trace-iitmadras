@@ -82,7 +82,7 @@ async def stream():
         if state and state != watcher:
             watcher = state
             out.append(message("watcher", watching=state.get("watching"), looked_at=state.get("looked_at"), queue=[
-                i["signal"] for i in state["incidents"] if not i["investigated"] and i["signal"]["id"] != state.get("running")],
+                i["signal"] for i in state["incidents"] if not i["investigated"] and i["signal"]["id"] not in (state.get("running"), (read_json(REPORTS / "status.json") or {}).get("incident"))],
                 also=[k for i in state["incidents"] if i["signal"]["id"] == state.get("running") for k in i["signal"].get("also_seen", [])]))
         current = read_json(REPORTS / "status.json")
         if current and current != status:

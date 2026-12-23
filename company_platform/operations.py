@@ -36,7 +36,7 @@ def snapshot():
             "FROM (SELECT *, row_number() OVER (PARTITION BY run_id ORDER BY order_id DESC) AS n FROM orders "
             "      WHERE order_id > (SELECT max(order_id) - 400 FROM orders)) o "  # a few orders from each of the latest runs
             "LEFT JOIN payments p USING (order_id) LEFT JOIN shipments s USING (payment_id) "
-            "WHERE o.n <= 3 ORDER BY o.order_id DESC LIMIT 12").fetchall()
+            "WHERE o.n <= 3 ORDER BY o.order_id DESC LIMIT 15").fetchall()
         waiting = conn.execute("SELECT count(*) AS n FROM orders o LEFT JOIN payments p USING (order_id) "
                                "LEFT JOIN shipments s USING (payment_id) WHERE s.shipment_id IS NULL").fetchone()["n"]
         now = conn.execute("SELECT now() AS t").fetchone()["t"]

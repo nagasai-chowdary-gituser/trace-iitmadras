@@ -47,7 +47,7 @@ main{display:grid;grid-template-rows:auto auto minmax(0,1fr);min-width:0;min-hei
 #lower section+section{border-left:1px solid var(--line)}
 #lower h2{font-size:var(--lead);margin-bottom:var(--s2)}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s4)}
-.head p{color:var(--dim)}
+.head p{color:var(--dim)}.head h2{white-space:nowrap}
 .rows{flex:1;min-height:0;overflow:hidden}
 th{text-align:left;color:var(--dim);font-weight:500;font-size:var(--small);padding:var(--s1) var(--s3) var(--s1) 0;border-bottom:1px solid var(--line)}
 td{padding:.32rem var(--s3) .32rem 0;border-bottom:1px solid #e8edf1;white-space:nowrap}
@@ -118,8 +118,9 @@ function health(d){
   $('clock').replaceChildren('Last run ',el('b','',time(d.last_run)),' UTC')}
 function orders(d){
   $('waiting').textContent=d.waiting?`${num(d.waiting)} orders without a parcel yet`:'Every order has a parcel';
+  const held=d.stages.some(s=>s.state=='failed');
   $('orders').replaceChildren(...d.orders.map(o=>{
-    const pay=!o.paid?['wait','Waiting']:o.no_amount?['bad','No amount']:['done','Captured'],box=o.shipped?['done','Dispatched']:o.paid?['bad','Held']:['wait','Waiting'];
+    const pay=!o.paid?['wait','Waiting']:o.no_amount?['bad','No amount']:['done','Captured'],box=o.shipped?['done','Dispatched']:o.paid&&held?['bad','Held']:['wait','Waiting'];
     return el('tr','',el('td','',String(o.order_id)),el('td','',time(o.created_at)),el('td','',o.region[0].toUpperCase()+o.region.slice(1)),el('td','n',o.amount==null?'':o.amount.toLocaleString('en',{minimumFractionDigits:2})),el('td',...pay),el('td',...box))}));
   const end=$('orders').closest('.rows').getBoundingClientRect().bottom;for(const r of $('orders').children)r.style.visibility=r.getBoundingClientRect().bottom>end+1?'hidden':''}
 function chart(points){

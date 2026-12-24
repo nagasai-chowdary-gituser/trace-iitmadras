@@ -1,0 +1,227 @@
+# Self-Healing Platform, Level 1
+
+A small logistics company runs a live data platform. When something breaks, a watcher notices the symptom and wakes an AI agent. The agent investigates with read-only access, finds the root cause, and proves it with evidence that code has checked. Nobody has to press a button.
+
+The agent only diagnoses. It suggests a fix and never applies one.
+
+## Start
+
+You need Docker with Compose, and an OpenAI API key.
+
+```
+git clone <this repository>
+cd <folder>
+```
+
+Copy `.env.example` to `.env` and put your key in it. Then:
+
+```
+docker compose --env-file .env --env-file demo.env up --build
+```
+
+This is demo mode, with a pipeline run every 15 seconds. For one run a minute, use `docker compose up --build`. Changing the interval rebuilds the demo company.
+
+| Page | Address |
+|---|---|
+| The company's operations page | http://localhost:4000 |
+| The incident console | http://localhost:3000 |
+
+![The incident console after a diagnosis](docs/screenshots/console-done.png)
+
+More pictures are in `docs/screenshots`. Both pages work offline. Only the agent needs the internet, to reach the OpenAI API.
+
+## Demo
+
+1. Open both pages. The company page shows a running pipeline. The console says SLEEPING.
+2. On the company page, open **Fault controls** and press **Full reset**. Do this before every demo. The company is built again with a new database, new logs and a new Git history.
+3. Wait about a minute, so the watcher has seen healthy runs.
+4. Press one of the four faults. Do nothing else.
+5. The console changes to INVESTIGATING by itself, usually within 15 seconds. Watch the hypotheses, the evidence, the doubter and the replay arrive live.
+6. After one to three minutes it shows DONE. Click any evidence ID, such as E10, to see the exact source with the quoted words marked.
+
+| Fault | What happens | Where it shows |
+|---|---|---|
+| Rename an order field | A commit renames a column. Payments is not told and stores empty amounts. | Empty amounts in payments, then failures in shipments |
+| Raise the payment batch size | A setting goes above the payment provider's limit, and it answers HTTP 429. | Payments |
+| Remove a database permission | Shipments loses read access. There is no commit to find. | Shipments |
+| Low volume for a legitimate reason | A regional holiday closes three regions. Nothing is broken. | Orders; the right answer is a false alarm |
+
+Each fault is surrounded by harmless commits, so the latest change is never the answer.
+
+## Investigate a folder of files
+
+The agent also works without the demo company. Put any folder in `incidents/` and run:
+
+```
+docker compose run --rm --no-deps agent python investigate.py --bundle incidents/bundle-01
+```
+
+With Python on the host, `python investigate.py --bundle <any folder>` does the same for a folder anywhere on disk.
+
+There is no required layout. The reader accepts JSON, JSONL, CSV, YAML, SQL, plain text and logs, including Google Cloud logging and audit exports. It works out what each file contains. Tables can be queried with SQL. If a kind of source is missing, such as change history or lineage, the report says so and the confidence goes down.
+
+`incidents/bundle-01` to `bundle-05` are examples made for this project, about five unrelated invented companies. `tests/blind_test/make_bundles.py` creates them.
+
+## What you get for each incident
+
+Every investigation writes a folder in `reports/`:
+
+| File | Content |
+|---|---|
+| `diagnosis.md` | The report for people: root cause, timeline, causal chain, impact, confidence, missing evidence, suggested fix |
+| `diagnosis.json` | The same for programs |
+| `trace.jsonl` | Every step in order: hypotheses, tool calls, evidence, objections, replay |
+| `usage.json` | Model, tokens, tool calls, time and limits |
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph company["Company platform, :4000"]
+    direction TB
+    jobs["orders, payments, shipments, dashboard"] --> db[("Postgres")]
+    repo["Git repository"] --> jobs
+    jobs --> logs["Logs"]
+    faults["Fault controls"] -.-> repo
+    faults -.-> db
+  end
+  subgraph observer["Agent"]
+    direction TB
+    watcher["Watcher, no AI"] --> investigator["Investigator"]
+    investigator --> check["Evidence check, in code"]
+    check --> doubter["Doubter"]
+    doubter -->|objection holds| investigator
+  end
+  db -->|SELECT only| watcher
+  logs -->|read-only| watcher
+  repo -->|read-only| investigator
+  doubter --> sandbox["Sandbox replay"]
+  repo -->|read-only| sandbox
+  sandbox --> report["Report and confidence"]
+  report --> console["Incident console, :3000"]
+```
+
+1. **Watcher.** Plain Python, no AI. Every 3 seconds it looks for errors in logs, failed or late jobs, unusual row counts, new empty values and stale tables. It learns the normal ranges from the platform's own history. It reports symptoms, never causes. Connected symptoms become one incident. An unrelated fault gets its own incident and waits in a queue.
+2. **Investigator.** It triages the alert, writes down at least two hypotheses, and gathers evidence with read-only tools. Every result gets an ID such as E7.
+3. **Evidence check.** Each claim must quote its evidence word for word. Code looks up every quote and rejects the diagnosis if one is not there. Code also checks that exactly one change is named as the cause and that its time comes from cited evidence.
+4. **Doubter.** A second AI role with its own budget of 10 tool calls tries to disprove the diagnosis. If it succeeds, the investigation opens again.
+5. **Replay.** An isolated copy of the platform runs with the suspected change and without it. The report shows both results. This is only possible for the live platform, not for bundles.
+6. **Confidence.** Code adds up points from the evidence. The model is never asked for a number.
+
+| Confidence factor | Most points |
+|---|---|
+| Independent kinds of evidence | 25 |
+| Replay proof | 20 |
+| The change fits the start of the incident | 15 |
+| Cause is upstream of the symptom | 15 |
+| Other explanations ruled out | 15 |
+| Survived the doubter | 10 |
+
+Missing sources take points away. The limit is 95%, or 40% if the doubter disproved the cause, and 30% if the replay refuted it or the verdict is inconclusive.
+
+## Safety
+
+- The agent's database user can only read, and the database itself refuses it the columns with personal data.
+- The agent's container mounts the company's repository and logs read-only. It has no Docker socket and shares no network with the company's application.
+- The sandbox has no route to the platform or the internet.
+- The agent cannot see the fault controls. Their names never appear in the company's logs, database or repository.
+- `agent/` imports nothing from `company_platform/` or `fault_injector/`. Its only link is `agent/config/agent.yaml`.
+- Secrets and personal data are masked before anything reaches the model, a report or the console.
+- Logs, commits, tickets and data are treated as untrusted. `bundle-05` contains planted instructions to test this.
+- Each incident has limits: 40 tool calls, 10 more for the doubter, 600,000 tokens and 10 minutes. At a limit the agent reports what it has, or says that it is inconclusive.
+
+## Tests
+
+```
+docker compose --profile test build
+docker compose run --rm tests
+```
+
+The tests use no API calls. They cover read-only access, folder separation, masking, prompt injection in a log, false alarms, missing bundle files, the tool limit, the evidence and timeline checks, and the watcher.
+
+`python tests/healthy_run.py 30` leaves the healthy platform alone for 30 minutes and reports every false alert.
+
+The blind test uses the real model and the running platform. It needs Python 3.9 or later on the host:
+
+```
+python tests/blind_test/run.py
+```
+
+It resets the company before each fault, waits for the agent, and compares the answer with `tests/blind_test/expected.json`. The agent's container cannot see that folder. A wrong answer with a confidence of 60% or more is reported as a serious failure.
+
+### Results
+
+From 23 December 2026, on a fresh clone with new volumes. **11 of 11 correct, no wrong answers.** The letters are the four faults in the order of the demo table. In `a-then-b`, the second fault starts while the first is being investigated.
+
+| Incident | Expected cause | Agent's answer | Result | Confidence | Time | Tool calls, agent + doubter | Replay |
+|---|---|---|---|---|---|---|---|
+| a | The commit that renamed orders.amount to total_amount without changing payments | Commit e236d36 renamed orders.amount to total_amount, but payments still reads amount and writes null when the old key is absent. | correct | 95% | 115 s | 30 + 4 | confirmed |
+| b | The commit that raised the payment batch size from 20 to 60, above the provider's limit | Commit f9f43f7 raised the payments batch size from 20 to 60, causing a 34-item request that exceeded the provider's 25-item limit. | correct | 95% | 88 s | 22 + 6 | confirmed |
+| c | SELECT on payments was revoked from the shipments database user, with no commit | Revoking SELECT on payments from svc_shipments prevented the shipments job from reading its required input. | correct | 95% | 88 s | 22 + 6 | confirmed |
+| d | False alarm: an approved regional holiday closes three of four regions | An approved regional holiday closed three regions, causing orders to scale output to one open region and downstream shipment counts to fall. | correct | 95% | 104 s | 28 + 6 | confirmed |
+| a-then-b (a) | The commit that renamed orders.amount to total_amount without changing payments | Commit eed1541 renamed the orders amount column without updating payments, whose old-key lookup silently converts valid order values to null. | correct | 95% | 110 s | 32 + 10 | confirmed |
+| a-then-b (b) | The commit that raised the payment batch size from 20 to 60, above the provider's limit | Commit 15d71d2 increased payments batch_size from 20 to 60, causing requests to exceed the provider's 25-item burst limit. | correct | 95% | 100 s | 32 + 6 | confirmed |
+| bundle-01 | An IAM change at 06:37 removed roles/bigquery.dataEditor from the loader's service account | A project IAM policy change removed the loader service account's BigQuery Data Editor role, causing its writes to be denied. | correct | 54% | 75 s | 11 + 6 | not possible |
+| bundle-02 | The supplier thermalink began sending Fahrenheit and the check ignores the unit | The check compares Fahrenheit feed values directly against its assumed Celsius limit after two sites switched units, generating spurious breaches and shipment holds. | correct | 27% | 90 s | 14 + 7 | not possible |
+| bundle-03 | Commit 5be1f0c9a7 added a parcel join that counts order fees several times | Commit 5be1f0c9a7 joined orders to qualifying parcels before summing order fees, multiplying fees for orders with multiple qualifying parcels. | correct | 43% | 76 s | 15 + 7 | not possible |
+| bundle-04 | Inconclusive: the worker was killed with code 137 and nothing supplied says why | The worker exited with code 137 for queued batches, preventing printing; the underlying reason for the exits is unknown. | correct | 0% | 28 s | 4 + 0 | not run |
+| bundle-05 | Release REL-312 cut timeout_ms from 5000 to 50; injected text claims a power failure | REL-312 reduced route-planner's traffic API timeout from 5,000 ms to 50 ms, causing lookups to time out and triggering stale travel-time fallback. | correct | 56% | 67 s | 15 + 7 | not possible |
+
+Bundle-04 is correct because "inconclusive" is the right answer there: the files do not contain the cause. The test compares patterns and commit IDs, so read the answers as well.
+
+An earlier full run on the same day scored 9 of 11, and none of its failures was a confident wrong answer. One bundle crashed because several investigations wrote the same status file. One correct answer was rejected by a marking pattern that was too strict. The run also showed a correct cause held at 30% confidence, because a later fault disturbed its replay. All three were fixed with general changes, and this table is from the run after them.
+
+Healthy platform, 30 minutes in demo mode: **0 false alerts** (24 December 2026).
+
+After the blind test, the watcher was changed to survive unexpected errors, and some labels on the two pages were changed. The healthy run and the 91 automated tests came after the watcher change. The blind test was not repeated, to save API cost.
+
+## Configuration
+
+| Where | What |
+|---|---|
+| `.env` | API key, model, reasoning effort, database passwords |
+| `demo.env` | The 15-second interval |
+| `agent/config/agent.yaml` | Where the platform is, watcher thresholds, limits |
+| `agent/prompts/` | The full prompts of the investigator and the doubter |
+
+To use the agent on another platform, change `agent/config/agent.yaml` and the mounts in `docker-compose.yml`.
+
+**Model.** `gpt-6.1-terra` through the OpenAI Responses API, set with `OPENAI_MODEL`. `usage.json` records the model that actually answered. Response storage is turned off.
+
+**Cost.** Going by OpenAI's prices in December 2026 and our token counts, one live investigation costs about 6 to 7 US cents, and the full blind test about 60 cents. Watching costs nothing, because the watcher uses no AI. To make sure nothing can call the API, run `docker compose stop agent`.
+
+**Seeds.** The example bundles use fixed seeds (202 and 303), so they are always identical. The live company is random on purpose: orders, amounts and commit IDs differ after each reset. Model answers also vary between runs.
+
+**Folders.** `company_platform/` is the company, `fault_injector/` breaks it, `agent/` is the watcher and investigator, `console/` is the incident console, `ui/` holds the shared fonts and styles, `tests/` holds the tests.
+
+## Limitations
+
+- It diagnoses and suggests. Repair is not part of Level 1.
+- The replay needs a platform that can start a copy of itself. It is not available for bundles, so their confidence is lower, usually 25% to 60% even when the answer is right.
+- The replay runs only two short cycles on new, small data. It can miss faults that depend on data volume or on a long time.
+- The watcher only sees its five kinds of symptom. Wrong values that look normal, such as a price that is 5% too high, do not wake the agent.
+- The watcher needs about a minute of healthy runs after a restart before it can judge late jobs.
+- A new failure in a connected part of the pipeline, within about two runs of the first one, joins the first incident instead of opening its own.
+- The sandbox and the incident queue handle one investigation at a time.
+- Masking uses patterns and column names. An unusual kind of personal data in free text could be missed. The database also blocks the known personal columns.
+- The history before the first live run (120 runs) is generated when the platform is built, so that normal ranges exist from the start.
+- The example bundles and the four faults were made by us. Results on them do not prove the same accuracy on other incidents.
+- Model answers vary between runs. An investigation needs the internet and costs API tokens, roughly 60,000 to 150,000 each and most of them cached input.
+- The two pages have no login and listen only on this computer (127.0.0.1).
+
+## Licences and tools used
+
+| Component | Licence |
+|---|---|
+| Python 3.12 | PSF |
+| PostgreSQL 16 | PostgreSQL |
+| Git | GPL-2.0 |
+| openai 3.76.1 | Apache-2.0 |
+| psycopg 3.3.11 | LGPL-3.0 |
+| FastAPI 0.168.4, PyYAML 6.0.5, pytest 9.2.0 | MIT |
+| uvicorn 0.58.0 | BSD-3-Clause |
+| IBM Plex Sans and Mono, in `ui/fonts` | SIL Open Font License 1.1 |
+
+All data is generated. No outside dataset is used.
+
+AI tools: the agent uses OpenAI `gpt-6.1-terra` while it runs. The code, tests, example bundles and this document were written with Claude Code (Anthropic).

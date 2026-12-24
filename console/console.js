@@ -6,6 +6,8 @@ function el(tag, cls, ...kids) {
   return e;
 }
 const words = s => (s || '').replaceAll('_', ' ');
+const DOMAIN = {authentication_permissions_connectivity: 'Authentication, permissions or connectivity', api_failure_rate_limit_dependency: 'API failure, rate limit or dependency'}; // the official class names, made readable
+const domain = d => DOMAIN[d] || cap(words(d));
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 const fit = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + '\u2026' : s;
 const close = (a, b) => { const [x, y] = [a, b].map(Number); return x > 0 && y > 0 && Math.abs(x - y) / Math.max(x, y) < 0.2; }; // ordinary run-to-run difference
@@ -69,7 +71,7 @@ class Case {
   }
   on_triage(e) {
     const s = this.step('Triage', e.at);
-    s.append(el('p', '', el('b', '', `${cap(words(e.assessment))}, severity ${e.severity}, ${words(e.domain)}`)), el('p', 'soft', this.text(e.reason)));
+    s.append(el('p', '', el('b', '', `${cap(words(e.assessment))}, severity ${e.severity}, ${domain(e.domain)}`)), el('p', 'soft', this.text(e.reason)));
   }
   guesses(list) {
     return el('ul', 'guess', list.map(h => el('li', '', el('span', `tag ${h.status}`, cap(h.status)), el('span', '', h.statement, (h.evidence_ids || []).map(i => this.cite(i))))));
@@ -137,7 +139,7 @@ class Case {
     const chain = el('div', '', el('h3', '', calm ? 'Why the numbers changed' : 'From cause to symptom'),
       e.causal_chain.length ? el('ol', 'chain', e.causal_chain.map(s => el('li', '', el('b', '', s.component), s.step, this.cites(s.evidence)))) : el('p', 'meta', 'No proven chain.'));
     const v = el('div', `verdict ${e.verdict}`, el('p', 'kind', VERDICT[e.verdict]), el('h2', say.length > 190 ? 'long' : '', say, this.cites(e.root_cause.evidence)),
-      el('p', 'meta', el('b', '', calm ? 'No fix needed' : cap(words(e.domain))), calm ? null : `, severity ${e.severity}`, e.root_cause.change_ref ? [calm ? ', explained by change ' : ', triggering change ', el('b', '', e.root_cause.change_ref)] : null));
+      el('p', 'meta', el('b', '', calm ? 'No fix needed' : domain(e.domain)), calm ? null : `, severity ${e.severity}`, e.root_cause.change_ref ? [calm ? ', explained by change ' : ', triggering change ', el('b', '', e.root_cause.change_ref)] : null));
     const map = this.map(e.causal_path, calm); if (map && !open) v.append(el('div', 'block', el('h3', '', calm ? 'Where it shows' : 'Failure map'), map));
     v.append(el('div', 'pair', score, chain));
     if (e.replay?.comparison?.length) v.append(el('div', 'block', el('h3', '', `Replay proof: ${e.replay.outcome}`), this.compare(e.replay)));

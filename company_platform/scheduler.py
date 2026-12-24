@@ -25,7 +25,7 @@ def run_cycle():
                                     capture_output=True, text=True, timeout=max(60, INTERVAL))
             if result.returncode:
                 log(f"job {job['name']} exited with code {result.returncode}", "WARNING")
-                if result.stderr.strip():  # it crashed before or outside its own error handling, so it logged nothing itself
+                if "Traceback (" in result.stderr:  # it crashed outside its own error handling, so it logged nothing itself
                     log(f"job {job['name']} crashed: {crash(result.stderr)}", "ERROR")
 
 

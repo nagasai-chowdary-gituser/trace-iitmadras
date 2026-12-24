@@ -45,6 +45,17 @@ class Tail:
         return data.decode("utf-8", "replace").splitlines(), restarted
 
 
+def entries(lines):
+    """Joins the later lines of a message that spans several lines, such as a database error, to its first line."""
+    out = []
+    for line in lines:
+        if out and not re.match(r"\S*\d{4}-\d\d-\d\d", line):
+            out[-1] += "\n" + line
+        else:
+            out.append(line)
+    return out
+
+
 def read_json(path):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -68,7 +79,7 @@ async def stream():
         for path, tail in logs.items():
             new, again = tail.read()
             restarted |= again
-            lines += [(path.stem, text) for text in new]
+            lines += [(path.stem, text) for text in entries(new)]
         if restarted:
             out.append(message("logs_reset"))
         lines.sort(key=lambda item: item[1][:20])

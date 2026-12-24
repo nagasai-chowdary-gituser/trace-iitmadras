@@ -192,9 +192,20 @@ Bundle-04 is correct because "inconclusive" is the right answer there: the files
 
 An earlier full run on the same day scored 9 of 11, and none of its failures was a confident wrong answer. One bundle crashed because several investigations wrote the same status file. One correct answer was rejected by a marking pattern that was too strict. The run also showed a correct cause held at 30% confidence, because a later fault disturbed its replay. All three were fixed with general changes, and this table is from the run after them.
 
-Healthy platform, 30 minutes in demo mode: **0 false alerts** (24 December 2026).
+**Mistakes made through the SQL and code pages**, 24 December 2026, each run once with `tests/real_mistakes.py`. **4 of 4 correct.**
 
-After the blind test, the watcher was changed to survive unexpected errors, and some labels on the two pages were changed. The healthy run and the 91 automated tests came after the watcher change. The blind test was not repeated, to save API cost.
+| Mistake | What woke the agent | Agent's answer | Confidence | Time | Tool calls, agent + doubter | Replay |
+|---|---|---|---|---|---|---|
+| SQL: rename `payments.amount` to `paid_amount` | Error in the log | A live rename of payments.amount to paid_amount occurred while payments still inserted into amount, causing the next batch insert to fail. | 85% | 103 s | 28 + 8 | confirmed |
+| SQL: an `UPDATE` that empties the amount of 4,932 payments | Many values became empty | A direct database UPDATE set amounts to NULL for payments from the preceding day, corrupting existing payment records. | 80% | 110 s | 31 + 7 | not reproduced |
+| Commit: `order["amout"]`, a misspelled field | Error in the log | Commit 070f072 changed the payment mapping to read nonexistent order key 'amout' instead of 'amount', causing payment processing to fail. | 95% | 87 s | 22 + 8 | confirmed |
+| Commit: premium rate multiplied by 100 | Values much larger than usual | Commit 622f81e multiplied the already-decimal premium rate by 100, causing shipments to calculate premiums at 120% instead of 1.2%. | 94% | 118 s | 33 + 6 | confirmed |
+
+The second replay proves nothing, because the sandbox starts with empty tables and the `UPDATE` changed rows that already existed. The confidence is lower for that reason.
+
+Healthy platform, 30 minutes in demo mode: **0 false alerts** (24 December 2026, with the current watcher).
+
+The blind test ran before the watcher got its checks for lost rows, lost tables and unusual values. It was not repeated, to save API cost.
 
 ## Configuration
 

@@ -264,7 +264,7 @@ function log(lines) {
   if (paused) { held.push(...lines); $('pause').textContent = `Resume, ${held.length} new`; return; }
   const box = $('lines');
   for (const l of lines) {
-    const bad = /ERROR|CRITICAL|FATAL/.test(l.level), warn = /WARN/.test(l.level), m = l.text.match(/^\S*T(\d\d:\d\d:\d\d)\S*\s+\w+\s+(.*)$/);
+    const bad = /ERROR|CRITICAL|FATAL/.test(l.level), warn = /WARN/.test(l.level), m = l.text.match(/^\S*T(\d\d:\d\d:\d\d)\S*\s+\w+\s+([\s\S]*)$/);
     if (bad) errors++;
     box.append(el('p', bad ? 'bad' : warn ? 'warn' : '', el('time', '', m ? m[1] : ''), el('i', '', l.level.replace('WARNING', 'WARN')), el('span', '', m ? m[2] : l.text)));
   }

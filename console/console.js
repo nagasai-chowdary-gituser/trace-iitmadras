@@ -231,7 +231,7 @@ function calm() {
   const fact = (n, v) => el('div', '', el('dt', '', n), el('dd', '', v)), looked = el('dd', '', ''); looked.id = 'looked';
   box.append(el('dl', 'facts', fact('Jobs', w.jobs.length), fact('Tables', w.tables.length), fact('Log files', w.logs.length), el('div', '', el('dt', '', 'Last check'), looked)));
   const map = drawMap(w.lineage || [], [], false); if (map) box.append(el('h3', '', 'What is being watched'), map);
-  box.append(el('h3', '', 'What counts as a symptom'), el('p', '', 'Errors in the logs, failed or late jobs, unusual row counts, new empty values and stale tables.'));
+  box.append(el('h3', '', 'What counts as a symptom'), el('p', '', 'Errors in the logs, failed or late jobs, unusual row counts, new empty values, lost rows, values of an unusual size, and stale tables.'));
   if (live.final) { const b = el('button', '', 'Open the last report'); b.onclick = () => openPast(id); box.append(el('h3', '', 'Last incident'), el('p', '', live.final.title), el('p', '', b)); }
   return box;
 }

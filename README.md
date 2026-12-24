@@ -26,11 +26,12 @@ This is demo mode, with a pipeline run every 15 seconds. For one run a minute, u
 | Page | Address |
 |---|---|
 | The company's operations page | http://localhost:4000 |
+| The data engineer's SQL and code pages | http://localhost:4000/workbench |
 | The incident console | http://localhost:3000 |
 
 ![The incident console after a diagnosis](docs/screenshots/console-done.png)
 
-More pictures are in `docs/screenshots`. Both pages work offline. Only the agent needs the internet, to reach the OpenAI API.
+More pictures are in `docs/screenshots`. All pages work offline. Only the agent needs the internet, to reach the OpenAI API.
 
 ## Demo
 
@@ -49,6 +50,17 @@ More pictures are in `docs/screenshots`. Both pages work offline. Only the agent
 | Low volume for a legitimate reason | A regional holiday closes three regions. Nothing is broken. | Orders; the right answer is a false alarm |
 
 Each fault is surrounded by harmless commits, so the latest change is never the answer.
+
+### Make your own mistake
+
+The faults above are prepared. You can also break the company in your own way, as a careless data engineer would:
+
+- **SQL page.** Pick a table and run any statement on the live database, for example `ALTER TABLE payments RENAME COLUMN amount TO paid_amount`. It runs as the database user `data_engineer`, who owns the business tables but is no administrator. Every change is recorded with its time and user.
+- **Code page.** Open a job or a settings file, change it, write a commit message and press Commit. It is a real Git commit, and the next pipeline run uses it. **Undo** makes a revert commit.
+
+The agent is never told about these pages. It sees only what they leave behind: a failing job, a log line, a commit, a row in the change record. **Full reset** repairs everything.
+
+While the agent works, the strip above its steps shows which part of the company it is checking: logs, database, commits, code, job history, lineage or the sandbox. The counts come from the recorded tool calls.
 
 ## Investigate a folder of files
 
@@ -86,6 +98,8 @@ flowchart LR
     jobs --> logs["Logs"]
     faults["Fault controls"] -.-> repo
     faults -.-> db
+    engineer["SQL and code pages"] --> repo
+    engineer --> db
   end
   subgraph observer["Agent"]
     direction TB
@@ -103,7 +117,7 @@ flowchart LR
   report --> console["Incident console, :3000"]
 ```
 
-1. **Watcher.** Plain Python, no AI. Every 3 seconds it looks for errors in logs, failed or late jobs, unusual row counts, new empty values and stale tables. It learns the normal ranges from the platform's own history. It reports symptoms, never causes. Connected symptoms become one incident. An unrelated fault gets its own incident and waits in a queue.
+1. **Watcher.** Plain Python, no AI. Every 3 seconds it looks for errors in logs, failed or late jobs, unusual row counts, new empty values, lost rows or tables, values of an unusual size, and stale tables. It learns the normal ranges from the platform's own history. It reports symptoms, never causes. Connected symptoms become one incident. An unrelated fault gets its own incident and waits in a queue.
 2. **Investigator.** It triages the alert, writes down at least two hypotheses, and gathers evidence with read-only tools. Every result gets an ID such as E7.
 3. **Evidence check.** Each claim must quote its evidence word for word. Code looks up every quote and rejects the diagnosis if one is not there. Code also checks that exactly one change is named as the cause and that its time comes from cited evidence.
 4. **Doubter.** A second AI role with its own budget of 10 tool calls tries to disprove the diagnosis. If it succeeds, the investigation opens again.
@@ -127,6 +141,7 @@ Missing sources take points away. The limit is 95%, or 40% if the doubter dispro
 - The agent's container mounts the company's repository and logs read-only. It has no Docker socket and shares no network with the company's application.
 - The sandbox has no route to the platform or the internet.
 - The agent cannot see the fault controls. Their names never appear in the company's logs, database or repository.
+- The SQL and code pages accept changes only from their own page on this computer. Another website open in the same browser is refused. Do not put port 4000 on a public address: whoever can open it can run SQL and code in the demo company.
 - `agent/` imports nothing from `company_platform/` or `fault_injector/`. Its only link is `agent/config/agent.yaml`.
 - Secrets and personal data are masked before anything reaches the model, a report or the console.
 - Logs, commits, tickets and data are treated as untrusted. `bundle-05` contains planted instructions to test this.
@@ -142,6 +157,10 @@ docker compose run --rm tests
 The tests use no API calls. They cover read-only access, folder separation, masking, prompt injection in a log, false alarms, missing bundle files, the tool limit, the evidence and timeline checks, and the watcher.
 
 `python tests/healthy_run.py 30` leaves the healthy platform alone for 30 minutes and reports every false alert.
+
+`python tests/workbench_check.py` checks the SQL and code pages, including what they must refuse. Stop the agent first with `docker compose stop agent`.
+
+`python tests/real_mistakes.py` makes four mistakes through those pages and prints the agent's answers. It uses the real model.
 
 The blind test uses the real model and the running platform. It needs Python 3.9 or later on the host:
 
@@ -201,7 +220,7 @@ To use the agent on another platform, change `agent/config/agent.yaml` and the m
 - It diagnoses and suggests. Repair is not part of Level 1.
 - The replay needs a platform that can start a copy of itself. It is not available for bundles, so their confidence is lower, usually 25% to 60% even when the answer is right.
 - The replay runs only two short cycles on new, small data. It can miss faults that depend on data volume or on a long time.
-- The watcher only sees its five kinds of symptom. Wrong values that look normal, such as a price that is 5% too high, do not wake the agent.
+- The watcher only sees the kinds of symptom listed above. Wrong values that look normal, such as a price that is 5% too high, do not wake the agent.
 - The watcher needs about a minute of healthy runs after a restart before it can judge late jobs.
 - A new failure in a connected part of the pipeline, within about two runs of the first one, joins the first incident instead of opening its own.
 - The sandbox and the incident queue handle one investigation at a time.
@@ -209,7 +228,7 @@ To use the agent on another platform, change `agent/config/agent.yaml` and the m
 - The history before the first live run (120 runs) is generated when the platform is built, so that normal ranges exist from the start.
 - The example bundles and the four faults were made by us. Results on them do not prove the same accuracy on other incidents.
 - Model answers vary between runs. An investigation needs the internet and costs API tokens, roughly 60,000 to 150,000 each and most of them cached input.
-- The two pages have no login and listen only on this computer (127.0.0.1).
+- The pages have no login and listen only on this computer (127.0.0.1).
 
 ## Licences and tools used
 

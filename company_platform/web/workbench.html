@@ -40,6 +40,7 @@ textarea{font:400 .95rem/1.5 var(--mono);resize:none;width:100%;height:100%;tab-
 .act:hover:not(:disabled){background:var(--bg)}.act:disabled{opacity:.45}
 .act.main{background:var(--navy);color:#fff;padding-block:var(--s3)}.act.main:hover:not(:disabled){background:#1c4a7c}
 .say{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;color:var(--dim)}.say.good{color:var(--ok);font-weight:500}.say.bad{color:var(--bad);font-weight:500}
+.say:empty{display:none}
 .scroll{overflow:auto;min-height:0;border-top:1px solid var(--line)}
 th{position:sticky;top:0;background:var(--paper);text-align:left;color:var(--dim);font-weight:500;font-size:var(--small);padding:var(--s2) var(--s4) var(--s1) 0;box-shadow:inset 0 -1px var(--line);white-space:nowrap}
 td{padding:.32rem var(--s4) .32rem 0;border-bottom:1px solid #e8edf1;white-space:nowrap;max-width:28rem;overflow:hidden;text-overflow:ellipsis}

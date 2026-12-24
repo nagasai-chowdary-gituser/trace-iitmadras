@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent.lineage import Lineage
-from agent.watcher import LogTail, Watcher, check_jobs, check_nulls, signature, symptom
+from agent.watcher import LogTail, Watcher, check_bulk, check_jobs, check_nulls, check_values, signature, symptom
 from conftest import ROOT
 
 import yaml
@@ -36,6 +36,30 @@ def test_failures_low_volume_and_silence_are_noticed():
 
 def test_null_jump():
     assert check_nulls("t", {"x": (30, 30, 500, 0)}, RULES) and not check_nulls("t", {"x": (30, 3, 500, 40)}, RULES)
+
+
+def look(rows=1000, **nulls):
+    return {"rows": rows, "sample": rows, "nulls": nulls}
+
+
+def test_one_statement_over_many_rows_is_noticed():
+    def seen(now, before):
+        return [s["symptom"] for s in check_bulk("t", now, before, RULES)]
+    assert seen(look(1040, x=0), look(1000, x=0)) == [] and seen(look(1000, x=1), None) == []
+    assert seen(look(1000, x=1), look(1000, x=0)) == ["many values in column x became empty"]
+    assert seen(look(1000, x=1), look(1000, x=1)) == []  # reported once, not at every look
+    assert seen(look(500, x=0), look(1000, x=0)) == ["many rows disappeared"]
+    assert seen(look(950, x=0), look(1000, x=0)) == [] and seen(look(1, x=0), look(20, x=0)) == []
+
+
+def test_unusual_values_are_noticed_but_a_repair_is_not():
+    def seen(recent, earlier, just_before, learned):
+        return [s["symptom"] for s in check_values("t", {"x": (recent, earlier, just_before)}, {"x": learned}, RULES)]
+    assert seen(110, 100, 100, 100) == [] and seen(None, 100, 100, 100) == [] and seen(5, None, None, None) == []
+    assert seen(1000, 100, 100, 100) == ["values in column x are much larger than usual"]
+    assert seen(1000, 1000, 100, 100) == ["values in column x are much larger than usual"]  # every row was rewritten
+    assert seen(1, 100, 100, 100) == ["values in column x are much smaller than usual"]
+    assert seen(100, 1000, 1000, 100) == []  # back to normal after a long incident
 
 
 def test_log_tail_skips_old_errors(tmp_path):

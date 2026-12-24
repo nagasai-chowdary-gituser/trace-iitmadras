@@ -26,7 +26,7 @@ CONFIG = Path(__file__).parent / "config" / "agent.yaml"
 RECENT_ROWS, HISTORY_ROWS = 30, 3000
 
 
-HARD = ("log_error", "job_status", "connectivity")  # something stopped working, as opposed to looking unusual
+HARD = ("log_error", "job_status", "connectivity", "data_loss")  # something stopped working, as opposed to looking unusual
 
 
 def signature(text):
@@ -86,6 +86,42 @@ def check_nulls(table, stats, rules):
     return found
 
 
+def check_bulk(table, now_, before, rules):
+    """Compares a table with the look before, a few seconds ago. Only a statement over many rows can move it this much.
+
+    Each look: {"rows": all rows, "sample": rows examined, "nulls": {column: share}}.
+    """
+    found = []
+    if not before or before["rows"] < 50:
+        return found
+    if now_["rows"] < before["rows"] * (1 - rules["row_loss"]):
+        found.append(symptom("data_loss", table, "many rows disappeared", f"{now_['rows']} rows", f"{before['rows']} a moment ago"))
+    if min(now_["sample"], before["sample"]) >= 50:
+        for column, share in now_["nulls"].items():
+            if share - before["nulls"].get(column, share) >= rules["null_jump"]:
+                found.append(symptom("null_rate", table, f"many values in column {column} became empty",
+                                     f"{share:.0%} of the last {now_['sample']} rows", f"{before['nulls'][column]:.0%} a moment ago"))
+    return found
+
+
+def check_values(table, middles, learned, rules):
+    """middles: {column: (middle value of the recent rows, of the earlier rows, of the earlier rows one look ago)}.
+
+    The size of a value is unusual when it fits neither the rows before it nor what was normal when watching began,
+    so a repaired platform does not raise a second alert.
+    """
+    found, ratio = [], rules["value_ratio"]
+    for column, (recent, earlier, just_before) in middles.items():
+        usual = [v for v in (just_before if just_before is not None else earlier, learned.get(column)) if v is not None]
+        if recent is None or not usual or min(usual) <= 0:
+            continue
+        for word, odd in (("smaller", all(recent < v / ratio for v in usual)), ("larger", all(recent > v * ratio for v in usual))):
+            if odd:
+                found.append(symptom("value_size", table, f"values in column {column} are much {word} than usual",
+                                     f"middle value of the last {RECENT_ROWS} rows is {recent:.6g}", f"about {usual[0]:.6g}"))
+    return found
+
+
 class LogTail:
     """Finds new error lines. Starts at the end of each file, so old errors do not raise alerts."""
 
@@ -129,6 +165,7 @@ class Watcher:
         self.incidents, self.database, self.interval = [], None, 60
         self.started, self.failures, self.running = time.time(), 0, None
         self.watching, self.skipped = {}, {}
+        self.before, self.learned, self.known = {}, {}, set()  # the look before, first normal values, tables ever seen
         self.generation, self.queue, self.recent = 0, queue.Queue(), deque()
         try:
             saved = json.loads(self.state_file.read_text())
@@ -171,10 +208,12 @@ class Watcher:
             self.watching = {"jobs": sorted({r[0] for r in rows}), "tables": sorted(".".join(t) for t in tables),
                              "logs": sorted(p.name for p in self.tail.offsets), "every_seconds": self.rules["every_seconds"],
                              "job_interval_seconds": round(self.interval), "lineage": self._edges()}
-            for table, (stamp, nullable) in tables.items():
+            self.known |= set(tables)
+            found += [symptom("data_loss", ".".join(t), "a table is gone", "no table with this name and a time column") for t in sorted(self.known - set(tables))]
+            for table, (stamp, nullable, sizes) in tables.items():
                 try:
                     with conn.transaction():
-                        found += self._table(conn, table, stamp, nullable, clock, warm)
+                        found += self._table(conn, table, stamp, nullable, sizes, clock, warm)
                     self.skipped.pop(table, None)
                 except psycopg.Error as exc:  # for example a column renamed a moment ago; the next look will see it
                     self.skipped[table] = self.skipped.get(table, 0) + 1
@@ -195,26 +234,44 @@ class Watcher:
                 "SELECT table_schema, table_name, column_name, data_type, is_nullable FROM information_schema.columns "
                 "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND NOT table_schema = ANY(%s) "
                 "ORDER BY 1, 2, ordinal_position", (self.rules["ignore_schemas"],)):
-            stamp, columns = tables.setdefault((schema, name), [None, []])
+            stamp, columns, sizes = tables.setdefault((schema, name), [None, [], []])
             if kind.startswith("timestamp") and not stamp:
                 tables[(schema, name)][0] = column
             elif nullable == "YES":
                 columns.append(column)
+            if kind in ("numeric", "real", "double precision"):  # whole numbers are mostly identifiers and counters
+                sizes.append(column)
         return {k: v for k, v in tables.items() if v[0]}
 
-    def _table(self, conn, table, stamp, nullable, clock, warm):
+    def _table(self, conn, table, stamp, nullable, sizes, clock, warm):
         ident, at, name = sql.Identifier(*table), sql.Identifier(stamp), ".".join(table)
         picks = [sql.SQL("count(*) FILTER (WHERE _n <= {k} AND {c} IS NULL), count(*) FILTER (WHERE _n > {k} AND {c} IS NULL)")
                  .format(k=RECENT_ROWS, c=sql.Identifier(c)) for c in nullable]
+        picks += [sql.SQL("percentile_cont(0.5) WITHIN GROUP (ORDER BY {c}::float) FILTER (WHERE _n {op} {k})")
+                  .format(k=RECENT_ROWS, c=sql.Identifier(c), op=sql.SQL(op)) for c in sizes for op in ("<=", ">")]
+        columns = list(dict.fromkeys([*nullable, *sizes]))
         row = conn.execute(sql.SQL(
             "WITH t AS (SELECT {cols}{at}, row_number() OVER (ORDER BY {at} DESC) AS _n, {at} - lead({at}) OVER (ORDER BY {at} DESC) AS _gap "
             "FROM {t} ORDER BY {at} DESC LIMIT {limit}) "
             "SELECT max({at}), (SELECT extract(epoch FROM _gap) FROM t WHERE _gap IS NOT NULL ORDER BY _gap DESC OFFSET 2 LIMIT 1), "
-            "count(*) FILTER (WHERE _n <= {k}), count(*) FILTER (WHERE _n > {k}){picks} FROM t").format(
-                at=at, t=ident, cols=sql.SQL("").join(sql.SQL("{}, ").format(sql.Identifier(c)) for c in nullable), limit=HISTORY_ROWS, k=RECENT_ROWS,
+            "count(*) FILTER (WHERE _n <= {k}), count(*) FILTER (WHERE _n > {k}), (SELECT count(*) FROM {t}), "
+            "max(extract(epoch FROM _gap)) FILTER (WHERE _n <= {limit} / 10), "
+            "(SELECT percentile_cont(0.9) WITHIN GROUP (ORDER BY extract(epoch FROM _gap)) FROM t WHERE _gap > interval '1 second'){picks} FROM t").format(
+                at=at, t=ident, cols=sql.SQL("").join(sql.SQL("{}, ").format(sql.Identifier(c)) for c in columns), limit=HISTORY_ROWS, k=RECENT_ROWS,
                 picks=sql.SQL("").join(sql.SQL(", ") + p for p in picks))).fetchone()
-        latest, gap, recent, earlier, *nulls = row
+        latest, gap, recent, earlier, total, pause, usual_pause, *rest = row
+        nulls, middles = rest[:2 * len(nullable)], rest[2 * len(nullable):]
         found = check_nulls(name, {c: (recent, nulls[2 * i], earlier, nulls[2 * i + 1]) for i, c in enumerate(nullable)}, self.rules)
+        look = {"rows": total, "sample": recent + earlier, "middles": dict(zip(sizes, middles[1::2])),
+                "nulls": {c: (nulls[2 * i] + nulls[2 * i + 1]) / max(1, recent + earlier) for i, c in enumerate(nullable)}}
+        before = self.before.get(table)
+        found += check_bulk(name, look, before, self.rules)
+        # After an interruption totals are low, then high while work is caught up. That is not a new problem.
+        steady = pause is None or usual_pause is None or pause <= max(30, 3 * self.interval, 3 * usual_pause)
+        if steady and recent == RECENT_ROWS and earlier >= 200:
+            found += check_values(name, {c: (middles[2 * i], middles[2 * i + 1], before and before["middles"].get(c)) for i, c in enumerate(sizes)},
+                                  self.learned.setdefault(table, look["middles"]), self.rules)
+        self.before[table] = look
         if latest and gap and warm:
             age = (clock - latest).total_seconds()
             if age > max(30, 3 * float(gap), 3 * self.interval):
@@ -227,6 +284,7 @@ class Watcher:
             self.generation += 1
             self.incidents, self.started = [], time.time()
             self.recent.clear()
+            self.before, self.learned, self.known, self.skipped = {}, {}, set(), {}
             self.tail.restart()
             (self.folder / "events.jsonl").unlink(missing_ok=True)
             set_status(self.reports, "SLEEPING")

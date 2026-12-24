@@ -54,6 +54,9 @@ def run(failed=0, rows=40, nulls=0.0):
 @pytest.mark.parametrize("before, after, outcome", [
     (run(failed=2), run(), "confirmed"), (run(failed=2), run(failed=2), "refuted"), (run(), run(), "not reproduced"),
     (run(nulls=1.0), run(), "confirmed"), (run(rows=9), run(), "confirmed"), (run(failed=2, nulls=1.0), run(nulls=1.0), "partly confirmed"),
-    (run(rows=9), run(failed=2), "not reproduced")])
+    (run(rows=9), run(failed=2), "not reproduced"),
+    ({**run(), "middles": {"t.x": 3000}}, {**run(), "middles": {"t.x": 30}}, "confirmed"),
+    ({**run(), "middles": {"t.x": 31}}, {**run(), "middles": {"t.x": 30}}, "not reproduced"),
+    ({"jobs": {}, "nulls": {}}, run(), "confirmed")])  # crashed before it could record a run
 def test_the_replay_is_judged_in_code(before, after, outcome):
     assert judge(before, after, None)["outcome"] == outcome

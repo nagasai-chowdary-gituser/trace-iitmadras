@@ -4,10 +4,10 @@ from datetime import datetime, timezone
 from company_platform.settings import LOG_DIR, REPO, admin_conn
 
 
-def log(message, level="INFO"):
+def log(message, level="INFO", service="scheduler"):
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    with open(LOG_DIR / "scheduler.log", "a", encoding="utf-8") as fh:
-        fh.write(f"{ts} {level} scheduler {message}\n")
+    with open(LOG_DIR / f"{service}.log", "a", encoding="utf-8") as fh:
+        fh.write(f"{ts} {level} {service} {message}\n")
 
 
 def apply_migrations():

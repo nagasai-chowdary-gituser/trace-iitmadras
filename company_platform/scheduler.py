@@ -8,6 +8,13 @@ from company_platform.migrate import apply_migrations, log
 from company_platform.settings import INTERVAL, REPO, cycle_lock
 
 
+def crash(stderr):
+    """Where and why, from the end of a Python traceback."""
+    lines = [line.strip() for line in stderr.strip().splitlines()]
+    place = next((line for line in reversed(lines) if line.startswith("File ") and str(REPO) in line), "")
+    return " ".join(filter(None, [lines[-1][:300], place and f"at {place.replace(str(REPO) + '/', '')}"]))
+
+
 def run_cycle():
     with cycle_lock():
         apply_migrations()
@@ -18,6 +25,8 @@ def run_cycle():
                                     capture_output=True, text=True, timeout=max(60, INTERVAL))
             if result.returncode:
                 log(f"job {job['name']} exited with code {result.returncode}", "WARNING")
+                if result.stderr.strip():  # it crashed before or outside its own error handling, so it logged nothing itself
+                    log(f"job {job['name']} crashed: {crash(result.stderr)}", "ERROR")
 
 
 def main():

@@ -16,10 +16,14 @@ const VERDICT = {real_incident: 'Root cause found', false_alarm: 'False alarm: n
 const DOING = {
   search_logs: 'logs', get_job_history: 'job history', run_sql: 'query', get_schema: 'schema', list_files: 'files', read_file: 'read',
   search_code: 'code search', list_changes: 'changes', show_change: 'change', get_lineage: 'lineage', replay: 'replay'};
+const SOURCES = { // which part of the company each read-only tool looks at
+  Logs: ['search_logs'], Database: ['run_sql', 'get_schema'], Commits: ['list_changes', 'show_change'], Code: ['list_files', 'read_file', 'search_code'],
+  'Job history': ['get_job_history'], Lineage: ['get_lineage'], Sandbox: ['replay']};
 
 // ---- one investigation: events in, sections of the page out -------------------------------------------
 class Case {
   constructor() {
+    this.checked = {}; this.looking = null; this.lookedAt = 0;
     this.evidence = {}; this.calls = 0; this.doubts = 0; this.tokens = 0; this.max = null; this.start = null; this.seconds = null;
     this.lineage = []; this.signal = null; this.live = null; this.liveAt = 0; this.group = null; this.replay = null; this.final = null;
     this.top = el('div'); this.steps = el('div'); this.root = el('div', '', this.top, this.steps);
@@ -79,7 +83,12 @@ class Case {
   on_hypotheses(e) {
     this.box = this.step('Hypotheses', e.at); this.box.append(this.guesses(e.hypotheses));
   }
+  look(tool) { // counts only what really happened, from the recorded events
+    const name = Object.keys(SOURCES).find(k => SOURCES[k].includes(tool)); if (!name) return;
+    this.checked[name] = (this.checked[name] || 0) + 1; this.looking = name; this.lookedAt = Date.now();
+  }
   on_tool_call(e) {
+    this.look(e.tool);
     e.who === 'doubter' ? this.doubts = e.number : this.calls = e.number;
     const box = this.gather(e.who || 'investigator', e.at);
     if (!this.line || !box.contains(this.line)) { this.line = el('div', 'find', el('div', 'chips')); box.append(this.line); }
@@ -112,7 +121,7 @@ class Case {
     if (e.strongest_objection) s.append(el('p', 'soft', 'Strongest remaining objection: ', this.text(e.strongest_objection)));
   }
   on_reopened(e) { this.step('Investigation reopened', e.at, 'hit').append(el('p', '', this.text(e.reason.split('\n')[0]))); }
-  on_replay_start(e) { this.replay = this.step('Replay in the sandbox', e.at, 'now'); this.replay.append(el('p', '', `Running a private copy with and without ${e.change}`)); }
+  on_replay_start(e) { this.look('replay'); this.replay = this.step('Replay in the sandbox', e.at, 'now'); this.replay.append(el('p', '', `Running a private copy with and without ${e.change}`)); }
   on_replay_step(e) { this.replay?.append(el('p', 'soft', e.message)); }
   on_replay_result(e) {
     const good = e.outcome === 'confirmed';
@@ -236,6 +245,14 @@ function tick() {
     c.max?.doubter_tool_calls ? meter('Doubter', `${c.doubts} of ${c.max.doubter_tool_calls}`) : null, meter('Tokens', c.tokens.toLocaleString('en'))].filter(Boolean);
   if (queue.length && !past) list.push(meter('Waiting', queue.length));
   const key = list.map(l => l.textContent).join(); if ($('meters').dataset.k !== key) { $('meters').dataset.k = key; $('meters').replaceChildren(...list); }
+  const checks = $('checks'); checks.hidden = resting || !c.start;
+  if (!checks.hidden) {
+    const now = run && Date.now() - c.lookedAt < 2500 ? c.looking : null, key = JSON.stringify([c.checked, now]);
+    if (checks.dataset.k !== key) {
+      checks.dataset.k = key;
+      checks.replaceChildren(...Object.keys(SOURCES).map(k => el('li', k === now ? 'now' : c.checked[k] ? 'done' : '', el('b', '', k), el('span', '', !c.checked[k] ? 'not checked' : c.checked[k] === 1 ? 'checked once' : `${c.checked[k]} checks`))));
+    }
+  }
   const l = live.live, line = $('live'); line.hidden = !run;
   if (run) {
     const s = Math.round((Date.now() - live.liveAt) / 1000), who = l?.who === 'doubter' ? 'Doubter' : 'Agent';

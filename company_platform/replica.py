@@ -46,7 +46,7 @@ def prepare(plan, skip):
 def measure():
     from company_platform.settings import admin_conn
     from psycopg import sql
-    jobs, nulls = {}, {}
+    jobs, nulls, middles = {}, {}, {}
     with admin_conn() as conn:
         for job, runs, failed, rows, error in conn.execute(
                 "SELECT job, count(*), count(*) FILTER (WHERE status <> 'success'), round(avg(rows_out)), max(error) "
@@ -58,7 +58,13 @@ def measure():
                 c=sql.Identifier(column), t=sql.Identifier(table))).fetchone()
             if total:
                 nulls[f"public.{table}.{column}"] = round(empty / total, 3)
-    print(json.dumps({"jobs": jobs, "nulls": nulls}))
+        for table, column in conn.execute("SELECT table_name, column_name FROM information_schema.columns "
+                                          "WHERE table_schema = 'public' AND data_type IN ('numeric', 'real', 'double precision')").fetchall():
+            middle = conn.execute(sql.SQL("SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY {c}::float) FROM {t}").format(
+                c=sql.Identifier(column), t=sql.Identifier(table))).fetchone()[0]
+            if middle is not None:
+                middles[f"public.{table}.{column}"] = float(f"{middle:.6g}")
+    print(json.dumps({"jobs": jobs, "nulls": nulls, "middles": middles}))
 
 
 def variant(name, title, plan, undo):

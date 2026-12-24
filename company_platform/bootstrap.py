@@ -14,6 +14,7 @@ from company_platform.settings import INTERVAL, LOG_DIR, REPO, admin_conn, cycle
 SEED = Path(__file__).parent / "repo"
 HISTORY_RUNS = 120
 SERVICE_ROLES = ["svc_orders", "svc_payments", "svc_shipments", "svc_dashboard"]
+ENGINEER = "data_engineer"  # the person behind the workbench: owns the business tables, but is no administrator
 
 
 def git(*args, when=None):
@@ -57,18 +58,28 @@ def seed_repo():
 
 
 def create_roles(conn):
-    for role, pw in [(r, os.environ["DB_SERVICE_PASSWORD"]) for r in SERVICE_ROLES] + [
+    for role, pw in [(r, os.environ["DB_SERVICE_PASSWORD"]) for r in [*SERVICE_ROLES, ENGINEER]] + [
             ("agent_ro", os.environ["AGENT_DB_PASSWORD"])]:
         conn.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(sql.Identifier(role), sql.Literal(pw)))
     conn.execute("ALTER ROLE agent_ro SET default_transaction_read_only = on")
     conn.execute("ALTER ROLE agent_ro SET statement_timeout = '5s'")
+    conn.execute(f"ALTER ROLE {ENGINEER} SET statement_timeout = '15s'")
+    conn.execute(f"ALTER ROLE {ENGINEER} SET lock_timeout = '10s'")
+
+
+def give_tables_to_engineer(conn):
+    for (table,) in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'").fetchall():
+        conn.execute(sql.SQL("ALTER TABLE {} OWNER TO {}").format(sql.Identifier(table), sql.Identifier(ENGINEER)))
+    conn.execute(f"GRANT CREATE ON SCHEMA public TO {ENGINEER}")
+    conn.execute(f"GRANT USAGE ON SCHEMA ops TO {ENGINEER}")
+    conn.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA ops TO {ENGINEER}")
 
 
 def empty_database(name):
     """Drop and create the database and its roles."""
     with admin_conn(dbname="postgres", autocommit=True) as conn:
         conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
-        for role in [*SERVICE_ROLES, "agent_ro"]:
+        for role in [*SERVICE_ROLES, ENGINEER, "agent_ro"]:
             conn.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
         conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
 
@@ -82,6 +93,7 @@ def seed_database():
     with admin_conn() as conn:
         script = (Path(__file__).parent / "backfill.sql").read_text()
         conn.execute(script.replace(":interval", str(INTERVAL)).replace(":runs", str(HISTORY_RUNS)), prepare=False)
+        give_tables_to_engineer(conn)
         conn.execute("TRUNCATE ops.ddl_audit")  # keep the generator itself out of the audit trail
 
 
@@ -105,9 +117,15 @@ def interval_changed():
     return settings.exists() and f"every_seconds: {INTERVAL}\n" not in settings.read_text()
 
 
+def engineer_missing():
+    """True for a database made before the workbench existed."""
+    with admin_conn(dbname="postgres") as conn:
+        return not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (ENGINEER,)).fetchone()
+
+
 def run():
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    if interval_changed():  # history made at another pace would give wrong normal ranges
+    if interval_changed() or engineer_missing():  # history made at another pace would give wrong normal ranges
         rebuild()
     seed_repo()
     seed_database()

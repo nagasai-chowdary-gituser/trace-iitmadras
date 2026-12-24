@@ -34,6 +34,8 @@ watcher:
   high_ratio: 3           # above three times the usual row count
   confirm_runs: 2         # unusual counts must repeat; failures and nulls need no repeat
   null_jump: 0.2          # share of nulls above the usual share
+  row_loss: 0.2           # share of a table that disappears between two looks
+  value_ratio: 3          # middle value of new rows, against what is normal for the column
   max_incidents_per_hour: 12
 
 limits:

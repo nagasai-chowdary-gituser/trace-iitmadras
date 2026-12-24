@@ -2,6 +2,7 @@
 import json
 import statistics
 
+import psycopg
 from psycopg.rows import dict_row
 
 from company_platform.settings import INTERVAL, REPO, admin_conn
@@ -24,21 +25,38 @@ def stage(name, runs):
             "rows": rows, "usual": usual, "last_run": last["finished_at"] or last["started_at"], "error": last["error"]}
 
 
+# to_jsonb keeps the page alive when someone renames or drops a column: the value is then simply missing.
+ORDERS = """
+    SELECT o.order_id, o.created_at, to_jsonb(o)->>'region' AS region,
+           COALESCE(to_jsonb(o)->>'amount', to_jsonb(o)->>'total_amount')::float AS amount,
+           p.order_id IS NOT NULL AS paid, (to_jsonb(p)->>'amount') IS NULL AS no_amount, s.payment_id IS NOT NULL AS shipped
+    FROM (SELECT *, row_number() OVER (PARTITION BY run_id ORDER BY order_id DESC) AS n FROM orders
+          WHERE order_id > (SELECT max(order_id) - 400 FROM orders)) o  -- a few orders from each of the latest runs
+    LEFT JOIN payments p USING (order_id) LEFT JOIN shipments s USING (payment_id)
+    WHERE o.n <= 3 ORDER BY o.order_id DESC LIMIT 15"""
+WAITING = """
+    SELECT count(*) AS n FROM orders o LEFT JOIN payments p USING (order_id)
+    LEFT JOIN shipments s USING (payment_id) WHERE s.payment_id IS NULL"""
+
+
+def attempt(conn, query):
+    """Rows, or None when a table or column this query needs is gone."""
+    try:
+        with conn.transaction():
+            return conn.execute(query).fetchall()
+    except (psycopg.errors.ProgrammingError, psycopg.errors.DataError):
+        return None
+
+
 def snapshot():
     names = [j["name"] for j in json.loads((REPO / "lineage.json").read_text())["jobs"]]
     with admin_conn(row_factory=dict_row) as conn:
         conn.execute("SET TRANSACTION READ ONLY")
         runs = conn.execute("SELECT job, status, started_at, finished_at, rows_out, error FROM ops.job_runs "
                             "ORDER BY run_id DESC LIMIT 260").fetchall()
-        orders = conn.execute(
-            "SELECT o.order_id, o.created_at, o.region, COALESCE(to_jsonb(o)->>'amount', to_jsonb(o)->>'total_amount')::numeric::float AS amount, "
-            "p.payment_id IS NOT NULL AS paid, p.amount IS NULL AS no_amount, s.shipment_id IS NOT NULL AS shipped "
-            "FROM (SELECT *, row_number() OVER (PARTITION BY run_id ORDER BY order_id DESC) AS n FROM orders "
-            "      WHERE order_id > (SELECT max(order_id) - 400 FROM orders)) o "  # a few orders from each of the latest runs
-            "LEFT JOIN payments p USING (order_id) LEFT JOIN shipments s USING (payment_id) "
-            "WHERE o.n <= 3 ORDER BY o.order_id DESC LIMIT 15").fetchall()
-        waiting = conn.execute("SELECT count(*) AS n FROM orders o LEFT JOIN payments p USING (order_id) "
-                               "LEFT JOIN shipments s USING (payment_id) WHERE s.shipment_id IS NULL").fetchone()["n"]
+        orders = attempt(conn, ORDERS) or []
+        waiting = attempt(conn, WAITING)
+        waiting = waiting[0]["n"] if waiting else None
         now = conn.execute("SELECT now() AS t").fetchone()["t"]
     by_job = {n: [r for r in runs if r["job"] == n] for n in names}
     stages = [stage(n, by_job[n]) for n in names]

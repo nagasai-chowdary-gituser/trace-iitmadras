@@ -36,8 +36,10 @@ def judge(before, after, focus):
 
     for job in sorted(set(before["jobs"]) | set(after["jobs"])):
         b, a = before["jobs"].get(job), after["jobs"].get(job)
-        if focus and job not in focus or not b or not a:
+        if focus and job not in focus:
             continue
+        # A job that crashes at once never records a run. That counts as failing if the other copy did record some.
+        b, a = (x or {"runs": 1, "failed": 1, "rows": 0, "error": "crashed before it recorded a run"} for x in (b, a))
         failed, still = b["failed"] > 0, a["failed"] > 0
         line(f"{job}: failed runs", f"{b['failed']} of {b['runs']}" + (f" ({b['error']})" if b["error"] else ""),
              f"{a['failed']} of {a['runs']}" + (f" ({a['error']})" if a["error"] else ""), failed, not still)
@@ -53,5 +55,11 @@ def judge(before, after, focus):
         b, a = before["nulls"].get(column), after["nulls"].get(column)
         if b is not None and b >= 0.2:
             line(f"{column}: empty values", f"{b:.0%}", "no such column" if a is None else f"{a:.0%}", True, a is not None and a < 0.05)
+    for column in sorted(set(before.get("middles", {})) & set(after.get("middles", {}))):
+        if focus and not any(column.startswith(f + ".") for f in focus):
+            continue
+        low, high = sorted((before["middles"][column], after["middles"][column]))
+        if low > 0 and high > 3 * low:
+            line(f"{column}: middle value", before["middles"][column], after["middles"][column], True, True)
     outcome = "not reproduced" if not seen else "confirmed" if set(seen) == set(fixed) and not broke else "refuted" if not fixed else "partly confirmed"
     return {"outcome": outcome, "comparison": rows}

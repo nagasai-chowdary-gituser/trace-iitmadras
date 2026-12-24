@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kestrel Freight engineering</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2312355b' d='M3 24 13 8h6L9 24zm11 0L24 8h5L19 24z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/ui/base.css">
+<style>
+:root{--ink:#12263a;--dim:#526475;--line:#d5dde4;--bg:#eef2f5;--paper:#fff;--navy:#12355b;--ok:#17734a;--bad:#c22525;--badbg:#fdeeee;--warn:#935800;--focus:#1f5fbf}
+body{background:var(--paper);color:var(--ink);display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;min-height:560px}
+header{background:var(--navy);color:#fff;display:flex;align-items:stretch;gap:var(--s6);padding:0 var(--s6);--focus:#fff}
+.brand{display:flex;align-items:center;gap:var(--s3);font-size:var(--lead);font-weight:600;padding:var(--s3) 0}
+.brand svg{height:1.75rem;width:auto;fill:#fff}
+nav{display:flex}
+nav a{display:flex;align-items:center;padding:var(--s1) var(--s4) 0;color:#d3dee8;text-decoration:none;font-weight:500;border-bottom:4px solid transparent}
+nav a:hover{color:#fff}nav a[aria-current]{color:#fff;border-color:#fff}
+#health{margin-left:auto;align-self:center;display:flex;align-items:center;gap:var(--s2);color:#fff}
+#health i{width:.8rem;height:.8rem;border-radius:50%;background:#58d39a}#health.bad i{background:#ff7a72;border-radius:1px}#health.low i{background:#f3b73f;transform:rotate(45deg);border-radius:1px}
+main{display:grid;grid-template-columns:19rem minmax(0,1fr);min-height:0}
+.side{background:var(--bg);border-right:1px solid var(--line);padding:var(--s4) var(--s4) var(--s4) var(--s6);overflow:auto;min-height:0}
+h2{font-size:var(--body)}
+.side h2{margin-bottom:var(--s2)}
+.side li>button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:4px;padding:var(--s2) var(--s3);font-weight:500;margin-left:calc(-1*var(--s3))}
+.side li>button:hover{background:#dfe6ec}.side li>button[aria-pressed=true]{background:var(--navy);color:#fff}
+.side dl{display:grid;grid-template-columns:auto auto;justify-content:space-between;gap:.15rem var(--s3);padding:var(--s2) 0 var(--s4);font-size:var(--small)}
+.side dt{overflow-wrap:anywhere}.side dd{color:var(--dim)}
+.side dd,.mono{font-family:var(--mono);font-size:.8rem}
+.work{display:grid;min-height:0;min-width:0;padding:var(--s4) var(--s6) var(--s4) var(--s5);gap:var(--s3)}
+#sql .work{grid-template-rows:auto minmax(7rem,2fr) auto minmax(0,3fr) auto}
+#code .work{grid-template-rows:auto minmax(0,1fr) auto auto}
+.head{display:flex;align-items:baseline;gap:var(--s4)}.head h1{font-size:var(--title);line-height:1.2}.head p{color:var(--dim)}
+textarea,input{font:inherit;color:inherit;border:1px solid #8b9aa8;border-radius:4px;background:var(--paper);padding:var(--s3)}
+textarea{font:400 .95rem/1.5 var(--mono);resize:none;width:100%;height:100%;tab-size:4}
+.edit{display:grid;grid-template-columns:auto minmax(0,1fr);border:1px solid #8b9aa8;border-radius:4px;overflow:hidden;min-height:0}
+.edit:focus-within{outline:3px solid var(--focus);outline-offset:2px}
+.edit pre{margin:0;padding:var(--s3) var(--s3) 5rem;text-align:right;color:var(--dim);background:var(--bg);overflow:hidden;font:400 .95rem/1.5 var(--mono);user-select:none}
+.edit textarea{border:0;border-radius:0;outline:0;white-space:pre;overflow:auto}
+.bar{display:flex;align-items:center;gap:var(--s4)}
+.bar input{flex:1;min-width:0}
+.act{border:1px solid var(--navy);background:var(--paper);color:var(--navy);border-radius:4px;padding:var(--s2) var(--s5);font-weight:600;white-space:nowrap}
+.act:hover:not(:disabled){background:var(--bg)}.act:disabled{opacity:.45}
+.act.main{background:var(--navy);color:#fff;padding-block:var(--s3)}.act.main:hover:not(:disabled){background:#1c4a7c}
+.say{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;color:var(--dim)}.say.good{color:var(--ok);font-weight:500}.say.bad{color:var(--bad);font-weight:500}
+.scroll{overflow:auto;min-height:0;border-top:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--paper);text-align:left;color:var(--dim);font-weight:500;font-size:var(--small);padding:var(--s2) var(--s4) var(--s1) 0;box-shadow:inset 0 -1px var(--line);white-space:nowrap}
+td{padding:.32rem var(--s4) .32rem 0;border-bottom:1px solid #e8edf1;white-space:nowrap;max-width:28rem;overflow:hidden;text-overflow:ellipsis}
+td.none{color:var(--dim);font-style:italic}
+.past{max-height:11.5rem;display:flex;flex-direction:column;min-height:0}
+.past h2{margin-bottom:var(--s1)}
+.past td:nth-last-child(2),#changes td:last-child{width:100%;max-width:0}
+.past .act{padding:.1rem var(--s3)}
+@media(max-height:800px){.past{max-height:8.5rem}.work{gap:var(--s2);padding-block:var(--s3)}.act.main{padding-block:var(--s2)}}
+@media(max-width:800px){body{height:auto;display:block}header{flex-wrap:wrap;gap:0 var(--s4)}main{grid-template-columns:1fr}.edit,#query{height:50vh}}
+</style>
+<header>
+  <div class="brand"><svg viewBox="0 0 34 24" aria-hidden="true"><path d="M0 22 12 2h7L7 22zm13 0L25 2h9L22 22z"/></svg>Kestrel Freight</div>
+  <nav><a href="/">Operations</a><a href="#sql">SQL</a><a href="#code">Code</a></nav>
+  <p id="health"><i></i><span>Connecting</span></p>
+</header>
+<main id="sql" hidden>
+  <div class="side"><h2>Tables</h2><ul id="tables"></ul></div>
+  <div class="work">
+    <div class="head"><h1>SQL</h1><p>Runs on the live company database, one statement at a time.</p></div>
+    <textarea id="query" aria-label="SQL statement" spellcheck="false" placeholder="Pick a table, or write a statement"></textarea>
+    <div class="bar"><button class="act main" id="run">Run</button><p class="say" id="answer" role="status">Ctrl+Enter also runs it.</p></div>
+    <div class="scroll" id="result" tabindex="0" aria-label="Result"></div>
+    <div class="past"><h2>Database changes</h2><div class="scroll"><table><tbody id="changes"></tbody></table></div></div>
+  </div>
+</main>
+<main id="code" hidden>
+  <div class="side"><h2>Pipeline files</h2><ul id="files"></ul></div>
+  <div class="work">
+    <div class="head"><h1 id="path">Code</h1><p>A commit is used from the next pipeline run.</p></div>
+    <div class="edit"><pre id="numbers" aria-hidden="true"></pre><textarea id="text" aria-label="File content" spellcheck="false" wrap="off"></textarea></div>
+    <form class="bar" id="commit"><input id="message" aria-label="Commit message" placeholder="Commit message" maxlength="200" autocomplete="off"><button class="act main">Commit</button><p class="say" id="told" role="status"></p></form>
+    <div class="past"><h2>Commits</h2><div class="scroll"><table><tbody id="commits"></tbody></table></div></div>
+  </div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function el(tag,cls,...kids){const e=document.createElement(tag);if(cls)e.className=cls;e.append(...kids.filter(k=>k!=null));return e}
+const time=t=>new Date(t).toISOString().slice(11,19);
+const say=(id,text,cls='')=>{$(id).textContent=text;$(id).className='say '+cls};
+async function send(url,body){
+  let r;try{r=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json','X-Workbench':'1'},body:JSON.stringify(body)}:{})}catch{throw Error('The platform did not answer. Try again.')}
+  const d=await r.json().catch(()=>null);if(!r.ok)throw Error(typeof d?.detail=='string'?d.detail:'That did not work.');return d}
+
+// ---- SQL
+let chosen=null,schema=[];
+function drawTables(){$('tables').replaceChildren(...schema.map(t=>{const b=el('button','',t.name);b.setAttribute('aria-pressed',t.name==chosen);
+  b.onclick=()=>{chosen=chosen==t.name?null:t.name;drawTables();if(chosen){$('query').value=`SELECT * FROM ${t.name} ORDER BY 1 DESC LIMIT 20`;run()}};
+  return el('li','',b,t.name==chosen?el('dl','',...t.columns.flatMap(c=>[el('dt','',c.name),el('dd','',c.type.replace('timestamp with time zone','timestamptz'))])):null)}))}
+async function tables(){try{const d=await send('/api/tables');schema=d.tables;drawTables();
+  $('changes').replaceChildren(...d.changes.length?d.changes.map(c=>{const s=el('td','mono',c.statement.replace(/\s+/g,' '));s.title=c.statement;return el('tr','',el('td','',time(c.at)),el('td','',c.user),s)}):[el('tr','',el('td','none','No changes since the last full reset.'))])}catch{}}
+async function run(){
+  const sql=$('query').value;if(!sql.trim()){say('answer','Write a statement first.');return}
+  $('run').disabled=true;say('answer','Running');$('result').replaceChildren();
+  try{const d=await send('/api/sql',{sql});
+    const n=`${d.count.toLocaleString('en')} ${d.count==1?'row':'rows'}`;
+    say('answer',d.columns.length&&!d.changed?n+(d.count>d.shown?`, the first ${d.shown} are shown`:''):`Done: ${d.command.split(' ')[0]}${d.count>=0?`, ${n}`:''}. The change is live.`.replace(d.changed?'':' The change is live.',''),d.changed?'good':'');
+    if(d.columns.length)$('result').replaceChildren(el('table','',el('thead','',el('tr','',...d.columns.map(c=>el('th','',c)))),el('tbody','',...d.rows.map(r=>el('tr','',...r.map(v=>el('td',v==null?'none':'',v==null?'empty':String(v))))))));
+    if(d.changed)tables()
+  }catch(e){say('answer',e.message,'bad')}
+  $('run').disabled=false}
+$('run').onclick=run;$('query').onkeydown=e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();run()}};
+
+// ---- code
+let files=[],open=null;
+const dirty=()=>open&&$('text').value!=open.content;
+function numbers(){const n=$('text').value.split('\n').length;$('numbers').textContent=Array.from({length:n},(_,i)=>i+1).join('\n');$('numbers').scrollTop=$('text').scrollTop;$('path').textContent=open.path+(dirty()?' (changed)':'')}
+function pick(f){open=f;$('text').value=f.content;$('text').scrollTop=0;drawFiles();numbers()}
+function drawFiles(){$('files').replaceChildren(...files.map(f=>{const b=el('button','',f.path);b.setAttribute('aria-pressed',f.path==open?.path);
+  b.onclick=()=>{if(dirty()&&!confirm('Leave this file without committing your change?'))return;say('told','');pick(f)};return el('li','',b)}))}
+async function code(keep){try{const d=await send('/api/code');files=d.files;if(!(keep&&dirty()))pick(files.find(f=>f.path==open?.path)||files.find(f=>f.path.startsWith('jobs/'))||files[0]);
+  $('commits').replaceChildren(...d.commits.map(c=>{const u=el('button','act','Undo');u.setAttribute('aria-label','Undo '+c.message);u.onclick=()=>change('/api/code/undo',{commit:c.id},'Undone');
+    return el('tr','',el('td','',c.at.slice(0,10)+' '+time(c.at)),el('td','mono',c.id),el('td','',c.author),el('td','',c.message),el('td','',c.can_undo?u:null))}))}catch(e){say('told',e.message,'bad')}}
+async function change(url,body,word){
+  for(const b of document.querySelectorAll('#code .act'))b.disabled=true;say('told','Waiting for the current run to finish');
+  try{const d=await send(url,body);if(word=='Committed'){open.content=$('text').value;$('message').value=''}await code(true);say('told',`${word} as ${d.commit}`,'good')}catch(e){say('told',e.message,'bad')}
+  for(const b of document.querySelectorAll('#code .act'))b.disabled=false}
+$('commit').onsubmit=e=>{e.preventDefault();if(!$('message').value.trim()){say('told','Write a commit message.','bad');$('message').focus();return}
+  change('/api/code',{path:open.path,content:$('text').value,message:$('message').value,base:open.version},'Committed')};
+$('text').oninput=numbers;$('text').onscroll=()=>{$('numbers').scrollTop=$('text').scrollTop};
+$('text').onkeydown=e=>{if(e.key=='Tab'&&!e.shiftKey&&!e.ctrlKey){e.preventDefault();document.execCommand('insertText',false,'    ')}};
+addEventListener('beforeunload',e=>{if(dirty())e.preventDefault()});
+
+// ---- page
+function tab(){const t=location.hash=='#code'?'code':'sql';for(const m of ['sql','code'])$(m).hidden=m!=t;
+  for(const a of document.querySelectorAll('nav a'))a.getAttribute('href')=='#'+t?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');
+  t=='code'?code(true):tables()}
+async function health(){let cls='low',text='No answer from the platform';
+  try{const d=await send('/api/platform'),bad=d.stages.filter(s=>s.state=='failed'),low=d.stages.filter(s=>s.state=='low');cls=bad.length?'bad':low.length?'low':'';
+    text=bad.length?`Failed: ${bad.map(s=>s.label).join(', ')}`:low.length?`Low volume: ${low.map(s=>s.label).join(', ')}`:'All stages running normally'}catch{}
+  $('health').className=cls;$('health').querySelector('span').textContent=text}
+addEventListener('hashchange',tab);tab();health();setInterval(health,3000);
+</script>
+</html>

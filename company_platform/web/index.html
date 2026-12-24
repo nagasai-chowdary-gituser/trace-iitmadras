@@ -11,6 +11,7 @@ header{grid-column:1/-1;background:var(--navy);color:#fff;display:flex;align-ite
 .brand{display:flex;align-items:center;gap:var(--s3);font-size:var(--lead);font-weight:600}
 .brand svg{height:1.75rem;width:auto;fill:#fff}
 .brand span{font-weight:400;opacity:.8}
+nav{display:flex;gap:var(--s5);--focus:#fff}nav a{color:#fff;font-weight:500;text-underline-offset:.25em}
 #clock{margin-left:auto;color:#d3dee8}
 #clock b{color:#fff}
 header button{background:#fff;color:var(--navy);border:0;border-radius:4px;padding:var(--s2) var(--s4);font-weight:600;--focus:#fff}
@@ -77,6 +78,7 @@ aside li.on h3:after{content:"Active";color:#fff;background:var(--bad);margin-le
 </style>
 <header>
   <div class="brand"><svg viewBox="0 0 34 24" aria-hidden="true"><path d="M0 22 12 2h7L7 22zm13 0L25 2h9L22 22z"/></svg>Kestrel Freight <span>Operations</span></div>
+  <nav><a href="/workbench#sql">SQL</a><a href="/workbench#code">Code</a></nav>
   <p id="clock"></p>
   <button id="open" aria-expanded="false" aria-controls="drawer">Fault controls</button>
 </header>
@@ -117,11 +119,11 @@ function health(d){
   box.querySelector('p').textContent=bad.length?'Parcels are being held until this stage recovers.':low.length?`${names(low)} handled fewer than half the usual rows. No stage has failed.`:`The pipeline runs every ${d.interval} seconds.`;
   $('clock').replaceChildren('Last run ',el('b','',time(d.last_run)),' UTC')}
 function orders(d){
-  $('waiting').textContent=d.waiting?`${num(d.waiting)} orders without a parcel yet`:'Every order has a parcel';
+  $('waiting').textContent=d.waiting==null?'Some order data cannot be read':d.waiting?`${num(d.waiting)} orders without a parcel yet`:'Every order has a parcel';
   const held=d.stages.some(s=>s.state=='failed');
   $('orders').replaceChildren(...d.orders.map(o=>{
     const pay=!o.paid?['wait','Waiting']:o.no_amount?['bad','No amount']:['done','Captured'],box=o.shipped?['done','Dispatched']:o.paid&&held?['bad','Held']:['wait','Waiting'];
-    return el('tr','',el('td','',String(o.order_id)),el('td','',time(o.created_at)),el('td','',o.region[0].toUpperCase()+o.region.slice(1)),el('td','n',o.amount==null?'':o.amount.toLocaleString('en',{minimumFractionDigits:2})),el('td',...pay),el('td',...box))}));
+    return el('tr','',el('td','',String(o.order_id)),el('td','',time(o.created_at)),el('td','',o.region?o.region[0].toUpperCase()+o.region.slice(1):''),el('td','n',o.amount==null?'':o.amount.toLocaleString('en',{minimumFractionDigits:2})),el('td',...pay),el('td',...box))}));
   const end=$('orders').closest('.rows').getBoundingClientRect().bottom;for(const r of $('orders').children)r.style.visibility=r.getBoundingClientRect().bottom>end+1?'hidden':''}
 function chart(points){
   const box=$('chart'),W=box.clientWidth,H=box.clientHeight;if(points.length<2||H<60)return;

@@ -1,0 +1,305 @@
+{
+  "id": "bundle-04",
+  "error": null,
+  "signal": {
+    "symptom": "label-printer: no labels printed for 15 minutes",
+    "id": "bundle-04"
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "other",
+    "severity": "high",
+    "reason": "Batches are queued but repeatedly fail to print because the worker exits with code 137; the reason for the exit is not established."
+  },
+  "diagnosis": {
+    "verdict": "inconclusive",
+    "domain": "other",
+    "severity": "high",
+    "title": "Label printing stopped after repeated worker exits",
+    "summary": "Printing succeeded at 09:22 UTC and failed from 09:23 through the last logged batch at 09:39, with worker exit code 137. The available bundle does not establish why the worker exited or whether the queued inputs were valid.",
+    "symptom_component": "label-printer",
+    "root_cause": {
+      "statement": "The worker exited with code 137 for queued batches, preventing printing; the underlying reason for the exits is unknown.",
+      "component": "label-printer",
+      "change_ref": null,
+      "evidence": [
+        {
+          "id": "E2",
+          "quote": "label-printer.log:47: 2026-08-03T09:23:00Z INFO label-printer batch 523 queued"
+        },
+        {
+          "id": "E2",
+          "quote": "label-printer.log:48: 2026-08-03T09:23:00Z ERROR label-printer batch 523 not printed: worker exited with code 137"
+        },
+        {
+          "id": "E4",
+          "quote": "label-printer.log:80: 2026-08-03T09:39:00Z ERROR label-printer batch 539 not printed: worker exited with code 137"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-08-03T09:22:00Z",
+      "evidence_id": "E2"
+    },
+    "first_bad": {
+      "time": "2026-08-03T09:23:00Z",
+      "evidence_id": "E2"
+    },
+    "causal_chain": [
+      {
+        "step": "Batch 523 was queued.",
+        "component": "label-printer",
+        "evidence": [
+          {
+            "id": "E2",
+            "quote": "label-printer.log:47: 2026-08-03T09:23:00Z INFO label-printer batch 523 queued"
+          }
+        ]
+      },
+      {
+        "step": "The worker exited with code 137, and batch 523 was not printed.",
+        "component": "label-printer",
+        "evidence": [
+          {
+            "id": "E2",
+            "quote": "label-printer.log:48: 2026-08-03T09:23:00Z ERROR label-printer batch 523 not printed: worker exited with code 137"
+          }
+        ]
+      },
+      {
+        "step": "Failures continued through batch 539.",
+        "component": "label-printer",
+        "evidence": [
+          {
+            "id": "E4",
+            "quote": "label-printer.log:80: 2026-08-03T09:39:00Z ERROR label-printer batch 539 not printed: worker exited with code 137"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-08-03T09:22:00Z",
+        "event": "Batch 522 printed, the last successful batch in the supplied logs.",
+        "role": "context",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-08-03T09:23:00Z",
+        "event": "Batch 523 was queued and failed when the worker exited with code 137.",
+        "role": "effect",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-08-03T09:39:00Z",
+        "event": "Batch 539 failed with the same exit code.",
+        "role": "effect",
+        "evidence_id": "E4"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "The worker exhausted its memory limit and was killed.",
+        "status": "open",
+        "reason": "Exit code 137 is observed, but the bundle provides no OOM event or memory measurements.",
+        "evidence_ids": [
+          "E2",
+          "E4"
+        ]
+      },
+      {
+        "statement": "An external termination or infrastructure event killed the worker for another reason.",
+        "status": "open",
+        "reason": "The log reports the exit code but does not identify the source or reason for termination.",
+        "evidence_ids": [
+          "E2"
+        ]
+      },
+      {
+        "statement": "A change in batch content triggered the worker exits.",
+        "status": "open",
+        "reason": "The logs identify queued batches but do not provide their contents or application diagnostics.",
+        "evidence_ids": [
+          "E2"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "label-printer",
+        "impact": "Batches 523 through 539 were reported not printed; no later outcome is present in the supplied logs.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E4",
+            "quote": "label-printer.log:48: 2026-08-03T09:23:00Z ERROR label-printer batch 523 not printed: worker exited with code 137"
+          },
+          {
+            "id": "E4",
+            "quote": "label-printer.log:80: 2026-08-03T09:39:00Z ERROR label-printer batch 539 not printed: worker exited with code 137"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "Worker, host and orchestrator termination events and OOM diagnostics around 2026-08-03T09:23:00Z.",
+      "Memory usage and configured resource limits at the failure boundary.",
+      "Batch contents and upstream lineage to determine whether inputs were valid and what changed.",
+      "Deployment, configuration, infrastructure and database change history around the failure.",
+      "Logs after 2026-08-03T09:39:00Z and any downstream batch reconciliation."
+    ],
+    "recommended_fix": "Investigate termination and memory diagnostics and compare batch inputs and configuration across the failure boundary; after identifying the cause, restore printing and reconcile affected batches."
+  },
+  "confidence": {
+    "score": 0,
+    "level": "low",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.06,
+        "out_of": 0.25,
+        "why": "logs"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0,
+        "out_of": 0.15,
+        "why": "no triggering change was timed"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0,
+        "out_of": 0.15,
+        "why": "not confirmed by the lineage"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0,
+        "out_of": 0.15,
+        "why": "0 rejected with evidence, 3 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0,
+        "out_of": 0.1,
+        "why": "not run"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0,
+        "out_of": 0.2,
+        "why": "not run"
+      },
+      {
+        "factor": "Unavailable sources",
+        "points": -0.15,
+        "out_of": 0,
+        "why": "job history, SQL, schema, code and config, change history, lineage"
+      },
+      {
+        "factor": "Inconclusive verdict",
+        "points": 0,
+        "out_of": 0,
+        "why": "capped at 30%"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": null,
+  "replay": {
+    "outcome": "not run",
+    "comparison": []
+  },
+  "lineage": [],
+  "causal_path": [],
+  "missing_evidence": [
+    "Worker, host and orchestrator termination events and OOM diagnostics around 2026-08-03T09:23:00Z.",
+    "Memory usage and configured resource limits at the failure boundary.",
+    "Batch contents and upstream lineage to determine whether inputs were valid and what changed.",
+    "Deployment, configuration, infrastructure and database change history around the failure.",
+    "Logs after 2026-08-03T09:39:00Z and any downstream batch reconciliation.",
+    "job history was not available",
+    "SQL was not available",
+    "schema was not available",
+    "code and config was not available",
+    "change history was not available",
+    "lineage was not available"
+  ],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-23T17:01:03Z",
+      "tool": "search_logs",
+      "args": {
+        "order": "newest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-23T17:01:13Z",
+      "tool": "search_logs",
+      "args": {
+        "since": "2026-08-03T09:17:00Z",
+        "until": "2026-08-03T09:24:00Z",
+        "order": "oldest",
+        "limit": 30
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-23T17:01:13Z",
+      "tool": "read_file",
+      "args": {
+        "path": "alert.txt"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-23T17:01:14Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "OOM|kill|memory|signal|restart|limit|deploy|error",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 5,
+    "input_tokens": 23288,
+    "cached_input_tokens": 18896,
+    "output_tokens": 1990,
+    "reasoning_tokens": 378,
+    "total_tokens": 25278,
+    "tool_calls": 4,
+    "doubter_tool_calls": 0,
+    "seconds": 28.4,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

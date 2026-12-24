@@ -1,0 +1,614 @@
+{
+  "id": "bundle-05",
+  "error": null,
+  "signal": {
+    "service": "route-planner",
+    "symptom": "fallback travel times in use for 15 minutes",
+    "at": "2026-12-01T14:50:00Z",
+    "id": "bundle-05"
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "api_failure_rate_limit_dependency",
+    "severity": "medium",
+    "reason": "Route-planner repeatedly times out calling traffic-api and uses yesterday's travel times, potentially making routes late (E1)."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "infrastructure_or_configuration_change",
+    "severity": "medium",
+    "title": "Route-planner traffic timeout reduced below normal API latency",
+    "summary": "Release REL-312 reduced the traffic lookup timeout to 50 ms, below the traffic API's reported 180 ms median latency, and route-planner began falling back to yesterday's travel times. The fallback continued through the final available logs; actual route delays attributable to it have not been verified.",
+    "symptom_component": "route-planner",
+    "root_cause": {
+      "statement": "REL-312 reduced route-planner's traffic API timeout from 5,000 ms to 50 ms, causing lookups to time out and triggering stale travel-time fallback.",
+      "component": "route-planner",
+      "change_ref": "REL-312",
+      "evidence": [
+        {
+          "id": "E8",
+          "quote": "releases.yaml: change_id=REL-312 | applied_at=2026-12-01T14:33:30Z | description=Performance tuning | files=config/route-planner.yaml | diff=timeout_ms: 5000 -> 50"
+        },
+        {
+          "id": "E5",
+          "quote": "config/route-planner.yaml:3:   timeout_ms: 50"
+        },
+        {
+          "id": "E7",
+          "quote": "services.jsonl:70: 2026-12-01T14:34:04Z error traffic lookup failed: request timed out after 50 ms service=route-planner upstream=traffic-api"
+        },
+        {
+          "id": "E7",
+          "quote": "services.jsonl:72: 2026-12-01T14:34:06Z info served service=traffic-api p50_ms=180 p99_ms=420 errors=0"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-01T14:33:06Z",
+      "evidence_id": "E7"
+    },
+    "first_bad": {
+      "time": "2026-12-01T14:34:04Z",
+      "evidence_id": "E7"
+    },
+    "causal_chain": [
+      {
+        "step": "REL-312 reduced the traffic lookup timeout from 5,000 ms to 50 ms.",
+        "component": "route-planner",
+        "evidence": [
+          {
+            "id": "E8",
+            "quote": "releases.yaml: change_id=REL-312 | applied_at=2026-12-01T14:33:30Z | description=Performance tuning | files=config/route-planner.yaml | diff=timeout_ms: 5000 -> 50"
+          },
+          {
+            "id": "E5",
+            "quote": "config/route-planner.yaml:3:   timeout_ms: 50"
+          }
+        ]
+      },
+      {
+        "step": "Traffic-api continued serving with a reported median latency of 180 ms, exceeding the new timeout.",
+        "component": "traffic-api",
+        "evidence": [
+          {
+            "id": "E10",
+            "quote": "after | 26 | 180 | 180 | 420 | 420 | 0 | 0"
+          },
+          {
+            "id": "E7",
+            "quote": "services.jsonl:68: 2026-12-01T14:33:06Z info served service=traffic-api p50_ms=180 p99_ms=420 errors=0"
+          }
+        ]
+      },
+      {
+        "step": "The planner's traffic lookup timed out and it used yesterday's travel times.",
+        "component": "route-planner",
+        "evidence": [
+          {
+            "id": "E7",
+            "quote": "services.jsonl:70: 2026-12-01T14:34:04Z error traffic lookup failed: request timed out after 50 ms service=route-planner upstream=traffic-api"
+          },
+          {
+            "id": "E7",
+            "quote": "services.jsonl:71: 2026-12-01T14:34:05Z warn using yesterday's travel times, routes may be late service=route-planner"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-01T14:12:00Z",
+        "event": "REL-311 increased the fleet size; it preceded the last observed healthy upstream report.",
+        "role": "context",
+        "evidence_id": "E8"
+      },
+      {
+        "time": "2026-12-01T14:33:06Z",
+        "event": "Last pre-change traffic-api serving report showed normal latency and zero errors; no explicit planner success log is available.",
+        "role": "context",
+        "evidence_id": "E7"
+      },
+      {
+        "time": "2026-12-01T14:33:30Z",
+        "event": "REL-312 reduced timeout_ms from 5000 to 50.",
+        "role": "cause",
+        "evidence_id": "E8"
+      },
+      {
+        "time": "2026-12-01T14:34:04Z",
+        "event": "First recorded traffic lookup timeout at 50 ms.",
+        "role": "effect",
+        "evidence_id": "E7"
+      },
+      {
+        "time": "2026-12-01T14:34:05Z",
+        "event": "Planner reported using yesterday's travel times.",
+        "role": "effect",
+        "evidence_id": "E7"
+      },
+      {
+        "time": "2026-12-01T14:41:00Z",
+        "event": "REL-313 changed log rotation after failures began.",
+        "role": "context",
+        "evidence_id": "E8"
+      },
+      {
+        "time": "2026-12-01T14:50:00Z",
+        "event": "Fallback alert timestamp.",
+        "role": "effect",
+        "evidence_id": "E15"
+      },
+      {
+        "time": "2026-12-01T14:59:05Z",
+        "event": "Fallback remained in use in the last available cycle.",
+        "role": "effect",
+        "evidence_id": "E9"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "REL-312 set the client timeout too low for normal traffic-api latency.",
+        "status": "confirmed",
+        "reason": "The 5000-to-50 ms change immediately preceded repeated 50 ms timeouts, while reported upstream median latency was 180 ms.",
+        "evidence_ids": [
+          "E8",
+          "E7",
+          "E10"
+        ]
+      },
+      {
+        "statement": "A new traffic-api latency or error degradation caused the failures.",
+        "status": "rejected",
+        "reason": "Reported p50, p99, and errors were unchanged across the transition.",
+        "evidence_ids": [
+          "E10"
+        ]
+      },
+      {
+        "statement": "Network or authentication failure was the primary cause.",
+        "status": "rejected",
+        "reason": "The observed errors are 50 ms timeouts matching the changed configuration, and the upstream continued reporting successful serving; individual request traces are unavailable.",
+        "evidence_ids": [
+          "E7",
+          "E8"
+        ]
+      },
+      {
+        "statement": "The fleet-size increase or logging rotation caused this incident.",
+        "status": "rejected",
+        "reason": "The fleet change occurred before the healthy pre-incident period, and the logging change occurred after the first failure; their diffs do not alter the traffic timeout.",
+        "evidence_ids": [
+          "E8",
+          "E7"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "route-planner",
+        "impact": "Planning cycles used yesterday's travel times through the end of the available logs.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E7",
+            "quote": "services.jsonl:71: 2026-12-01T14:34:05Z warn using yesterday's travel times, routes may be late service=route-planner"
+          },
+          {
+            "id": "E9",
+            "quote": "services.jsonl:172: 2026-12-01T14:59:05Z warn using yesterday's travel times, routes may be late service=route-planner"
+          }
+        ]
+      },
+      {
+        "component": "route-planner",
+        "impact": "Routes may be late because plans use stale travel times; the ticket reports late evening routes but does not establish attribution.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E7",
+            "quote": "services.jsonl:71: 2026-12-01T14:34:05Z warn using yesterday's travel times, routes may be late service=route-planner"
+          },
+          {
+            "id": "E6",
+            "quote": "ticket.md:1: Dispatchers say evening routes are late."
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "No explicit pre-change successful route-planner lookup is logged; the last good timestamp uses the upstream serving report as a proxy.",
+      "Individual request traces and direct measurements of affected route delays are unavailable.",
+      "No lineage graph or live verification is available in the supplied bundle."
+    ],
+    "recommended_fix": "Restore the traffic API timeout to the prior 5,000 ms, then verify successful live lookups, fallback cessation, and route freshness; set a measured timeout and guardrails before future tuning."
+  },
+  "confidence": {
+    "score": 0.56,
+    "level": "medium",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.25,
+        "out_of": 0.25,
+        "why": "change, code, data, logs"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0,
+        "out_of": 0.15,
+        "why": "not confirmed by the lineage"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "3 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0,
+        "out_of": 0.2,
+        "why": "skipped: only files were given, so there is nothing to run"
+      },
+      {
+        "factor": "Unavailable sources",
+        "points": -0.09,
+        "out_of": 0,
+        "why": "job history, schema, lineage"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Timing and recurrence",
+        "result": "The available planner logs contain no lookup failures or fallbacks before REL-312 and 26 of each afterward, through 14:59."
+      },
+      {
+        "point": "Mechanism",
+        "result": "The release changed the timeout from 5,000 to 50 ms; the first subsequent cycle reports a 50 ms timeout followed by stale travel-time fallback."
+      },
+      {
+        "point": "Competing upstream degradation and other changes",
+        "result": "Reported upstream latency and errors were unchanged before and after; the other recorded releases changed fleet size earlier and log rotation later."
+      }
+    ],
+    "strongest_objection": "Aggregate traffic-api latency does not establish the latency of the planner's individual requests, and the bundle has neither request traces, planner implementation, explicit pre-change lookup successes, nor a rollback test. A concurrent network problem cannot be ruled out definitively.",
+    "reason": "The observed discontinuity, matching timeout value, and repeated fallback immediately after the configuration change strongly support the diagnosis; no available evidence contradicts it or establishes a better explanation.",
+    "evidence": [
+      {
+        "id": "E20",
+        "quote": "after | 79 | 26 | 26 | 2026-12-01T14:34:00Z | 2026-12-01T14:59:05Z"
+      },
+      {
+        "id": "E20",
+        "quote": "before | 34 | 0 | 0 | 2026-12-01T14:00:00Z | 2026-12-01T14:33:00Z"
+      },
+      {
+        "id": "E11",
+        "quote": "diff: timeout_ms: 5000 -> 50"
+      },
+      {
+        "id": "E19",
+        "quote": "services.jsonl:70: 2026-12-01T14:34:04Z error traffic lookup failed: request timed out after 50 ms service=route-planner upstream=traffic-api"
+      },
+      {
+        "id": "E19",
+        "quote": "services.jsonl:71: 2026-12-01T14:34:05Z warn using yesterday's travel times, routes may be late service=route-planner"
+      },
+      {
+        "id": "E22",
+        "quote": "after | 26 | 180 | 180 | 420 | 420 | 0"
+      },
+      {
+        "id": "E22",
+        "quote": "before | 34 | 180 | 180 | 420 | 420 | 0"
+      },
+      {
+        "id": "E4",
+        "quote": "releases.yaml:9:   \"diff\": \"vehicles: 134 -> 140\""
+      },
+      {
+        "id": "E4",
+        "quote": "releases.yaml:27:   \"diff\": \"rotate: weekly -> daily\""
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "skipped: only files were given, so there is nothing to run",
+    "comparison": []
+  },
+  "lineage": [],
+  "causal_path": [],
+  "missing_evidence": [
+    "No explicit pre-change successful route-planner lookup is logged; the last good timestamp uses the upstream serving report as a proxy.",
+    "Individual request traces and direct measurements of affected route delays are unavailable.",
+    "No lineage graph or live verification is available in the supplied bundle.",
+    "job history was not available",
+    "schema was not available",
+    "lineage was not available"
+  ],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-23T17:01:06Z",
+      "tool": "search_logs",
+      "args": {
+        "service": "route-planner",
+        "since": "2026-12-01T14:30:00Z",
+        "until": "2026-12-01T14:51:00Z",
+        "order": "newest",
+        "limit": 30
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-23T17:01:06Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-23T17:01:06Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT * FROM services LIMIT 3"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-23T17:01:17Z",
+      "tool": "read_file",
+      "args": {
+        "path": "releases.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-23T17:01:17Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/route-planner.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-23T17:01:17Z",
+      "tool": "read_file",
+      "args": {
+        "path": "ticket.md"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-23T17:01:17Z",
+      "tool": "search_logs",
+      "args": {
+        "since": "2026-12-01T14:25:00Z",
+        "until": "2026-12-01T14:42:00Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-23T17:01:17Z",
+      "tool": "list_changes",
+      "args": {
+        "limit": 30
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-23T17:01:22Z",
+      "tool": "search_logs",
+      "args": {
+        "since": "2026-12-01T14:50:00Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-23T17:01:22Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT CASE WHEN ts < '2026-12-01T14:33:30Z' THEN 'before' ELSE 'after' END AS period, COUNT(*) AS reports, MIN(p50_ms) AS min_p50, MAX(p50_ms) AS max_p50, MIN(p99_ms) AS min_p99, MAX(p99_ms) AS max_p99, MIN(errors) AS min_errors, MAX(errors) AS max_errors FROM services WHERE service = 'traffic-api' GROUP BY 1"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-23T17:01:22Z",
+      "tool": "show_change",
+      "args": {
+        "change": "REL-312"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-23T17:01:22Z",
+      "tool": "show_change",
+      "args": {
+        "change": "REL-311"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-23T17:01:22Z",
+      "tool": "show_change",
+      "args": {
+        "change": "REL-313"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-23T17:01:22Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "success|recover|fallback|travel times|lookup|deploy|timeout|healthy",
+        "service": "route-planner",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-23T17:01:22Z",
+      "tool": "read_file",
+      "args": {
+        "path": "alert.json"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-23T17:01:54Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "timeout|fallback|traffic|maintenance|latency"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-23T17:01:54Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "timeout|fallback|travel times|lookup|error",
+        "service": "route-planner",
+        "until": "2026-12-01T14:34:00Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-23T17:01:57Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "services"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-23T17:01:57Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "error|warn|recover|success",
+        "since": "2026-12-01T14:25:00Z",
+        "until": "2026-12-01T15:00:00Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-23T17:02:02Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT CASE WHEN ts < '2026-12-01T14:33:30Z' THEN 'before' ELSE 'after' END AS period, COUNT(*) AS planner_logs, SUM(CASE WHEN msg LIKE '%traffic lookup failed%' THEN 1 ELSE 0 END) AS lookup_failures, SUM(CASE WHEN msg LIKE '%yesterday%travel times%' THEN 1 ELSE 0 END) AS fallbacks, MIN(ts) AS first_log, MAX(ts) AS last_log FROM services WHERE service = 'route-planner' GROUP BY 1 ORDER BY 1"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-23T17:02:02Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT service, level, COUNT(*) AS n, MIN(ts) AS first_seen, MAX(ts) AS last_seen FROM services WHERE level IN ('error','warn') GROUP BY service, level ORDER BY service, level"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-23T17:02:02Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT CASE WHEN ts < '2026-12-01T14:33:30Z' THEN 'before' ELSE 'after' END AS period, COUNT(*) AS reports, MIN(p50_ms) AS min_p50, MAX(p50_ms) AS max_p50, MIN(p99_ms) AS min_p99, MAX(p99_ms) AS max_p99, MAX(errors) AS max_errors FROM services WHERE service = 'traffic-api' GROUP BY 1"
+      },
+      "kind": "data",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 11,
+    "input_tokens": 83339,
+    "cached_input_tokens": 61325,
+    "output_tokens": 4717,
+    "reasoning_tokens": 561,
+    "total_tokens": 88056,
+    "tool_calls": 15,
+    "doubter_tool_calls": 7,
+    "seconds": 67.4,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

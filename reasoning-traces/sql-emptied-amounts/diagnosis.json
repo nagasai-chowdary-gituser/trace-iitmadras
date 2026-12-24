@@ -1,0 +1,815 @@
+{
+  "id": "public-payments-20261224-113114",
+  "error": null,
+  "signal": {
+    "id": "public-payments-20261224-113114",
+    "detected_at": "2026-12-24T11:31:14Z",
+    "detected_by": "watcher",
+    "source": "null_rate",
+    "entity": "public.payments",
+    "symptom": "many values in column amount became empty",
+    "observed": "100% of the last 3000 rows",
+    "usual": "0% a moment ago"
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "data_quality_or_unexpected_source_data",
+    "severity": "high",
+    "reason": "The alert reports 100% null amounts in the latest 3,000 payment rows, while recent payment jobs report success; the underlying cause and extent remain unverified."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "data_quality_or_unexpected_source_data",
+    "severity": "high",
+    "title": "Direct database update erased payment amounts",
+    "summary": "At 11:31:13 UTC, a direct database update set 4,932 existing payment amounts to NULL, including all 3,000 rows in the alert window. New payments have valid amounts, and all affected payments had already been shipped before the update.",
+    "symptom_component": "public.payments",
+    "root_cause": {
+      "statement": "A direct database UPDATE set amounts to NULL for payments from the preceding day, corrupting existing payment records.",
+      "component": "public.payments",
+      "change_ref": "UPDATE payments SET amount = NULL WHERE paid_at > now() - interval '1 day'",
+      "evidence": [
+        {
+          "id": "E7",
+          "quote": "2026-12-24T11:31:13Z | data_engineer | UPDATE payments SET amount = NULL WHERE paid_at > now() - interval '1 day'"
+        },
+        {
+          "id": "E9",
+          "quote": "database.log:1: 2026-12-24T11:31:13Z INFO database data_engineer ran UPDATE, 4932 rows"
+        },
+        {
+          "id": "E11",
+          "quote": "before_or_at_update | 4932 | 4932 | 0 | 0"
+        },
+        {
+          "id": "E28",
+          "quote": "3000 | 3000 | 3000"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-24T11:31:02Z",
+      "evidence_id": "E18"
+    },
+    "first_bad": {
+      "time": "2026-12-24T11:31:13Z",
+      "evidence_id": "E7"
+    },
+    "causal_chain": [
+      {
+        "step": "Upstream orders retained non-null amounts for all affected payments.",
+        "component": "public.orders",
+        "evidence": [
+          {
+            "id": "E22",
+            "quote": "4932 | 0 | 0 | 0 | 0"
+          }
+        ]
+      },
+      {
+        "step": "The payment job uses the order amount when writing payments; recent new payments still match their orders.",
+        "component": "payments",
+        "evidence": [
+          {
+            "id": "E14",
+            "quote": "jobs/payments.py:27:         \"amount\": float(amount) if amount is not None else None,"
+          },
+          {
+            "id": "E14",
+            "quote": "jobs/payments.py:47:                 \"VALUES (%(order_id)s, %(region)s, %(amount)s, %(currency)s, 'captured')\", batch)"
+          },
+          {
+            "id": "E11",
+            "quote": "after_update | 76 | 0 | 0 | 76"
+          }
+        ]
+      },
+      {
+        "step": "The direct UPDATE nulled existing payment amounts, including the 3,000 most recent payments present at the time of the update.",
+        "component": "public.payments",
+        "evidence": [
+          {
+            "id": "E7",
+            "quote": "2026-12-24T11:31:13Z | data_engineer | UPDATE payments SET amount = NULL WHERE paid_at > now() - interval '1 day'"
+          },
+          {
+            "id": "E28",
+            "quote": "3000 | 3000 | 3000"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-24T11:31:02Z",
+        "event": "The last pre-update shipment run dispatched 40 parcels successfully; the shipment job rejects missing declared values.",
+        "role": "context",
+        "evidence_id": "E18"
+      },
+      {
+        "time": "2026-12-24T11:31:13Z",
+        "event": "The direct UPDATE set recent payment amounts to NULL.",
+        "role": "cause",
+        "evidence_id": "E7"
+      },
+      {
+        "time": "2026-12-24T11:31:17Z",
+        "event": "The next shipment run succeeded for 34 new payments.",
+        "role": "effect",
+        "evidence_id": "E26"
+      },
+      {
+        "time": "2026-12-24T11:31:18Z",
+        "event": "The first post-update dashboard run completed successfully.",
+        "role": "effect",
+        "evidence_id": "E30"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "A direct database update nulled existing payment amounts.",
+        "status": "confirmed",
+        "reason": "The audited statement explicitly sets the field to NULL, its affected row count matches the null population, and the reconstructed alert window is entirely null.",
+        "evidence_ids": [
+          "E7",
+          "E9",
+          "E11",
+          "E28"
+        ]
+      },
+      {
+        "statement": "Upstream orders supplied missing amounts.",
+        "status": "rejected",
+        "reason": "All affected payments have matching orders with non-null amounts.",
+        "evidence_ids": [
+          "E22"
+        ]
+      },
+      {
+        "statement": "A payment transformation or recent code change produced null amounts.",
+        "status": "rejected",
+        "reason": "New payments match their orders, the job copies order amounts, and the only recent code commit added the runbook.",
+        "evidence_ids": [
+          "E11",
+          "E14",
+          "E17",
+          "E25"
+        ]
+      },
+      {
+        "statement": "The null-rate check is wrong or the values are expected to be empty.",
+        "status": "rejected",
+        "reason": "The reconstructed window contains 3,000 actual nulls; the affected payments were already shipped with insured values matching their orders.",
+        "evidence_ids": [
+          "E28",
+          "E20",
+          "E29"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "shipments",
+        "impact": "All 4,932 affected payments had already been shipped before the update; their insured values match their orders. Subsequent shipment runs succeeded.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E20",
+            "quote": "4932 | 4932 | 0 | 4932 | 0"
+          },
+          {
+            "id": "E29",
+            "quote": "4932 | 2026-12-24T11:00:03Z | 2026-12-24T11:31:02Z | 4932"
+          },
+          {
+            "id": "E26",
+            "quote": "503 | shipments | 2026-12-24T11:31:17Z | 2026-12-24T11:31:17Z | success | 34 | 34 | NULL | 9c0d779"
+          }
+        ]
+      },
+      {
+        "component": "delivery_dashboard",
+        "impact": "The dashboard reads shipment insured values rather than payment amounts, so this update is not expected to alter existing shipment totals; post-update dashboard runs succeeded.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E23",
+            "quote": "jobs/delivery_dashboard.py:9:             \"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+          },
+          {
+            "id": "E20",
+            "quote": "4932 | 4932 | 0 | 4932 | 0"
+          },
+          {
+            "id": "E30",
+            "quote": "504 | delivery_dashboard | 2026-12-24T11:31:17Z | 2026-12-24T11:31:18Z | success | 816 | 4 | NULL | 9c0d779"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "The reason the data engineer executed the update is not established.",
+      "Dashboard totals were not independently reconciled against every source shipment."
+    ],
+    "recommended_fix": "Have an authorized operator reconcile and restore the 4,932 payment amounts from verified authoritative records; the corresponding orders and shipment insured values provide matching candidates. Verify the restored alert window, then restrict or require approval for broad payment updates and consider enforcing non-null amounts where appropriate."
+  },
+  "confidence": {
+    "score": 0.8,
+    "level": "high",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.25,
+        "out_of": 0.25,
+        "why": "change, code, data, logs"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "same component"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "3 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0,
+        "out_of": 0.2,
+        "why": "not reproduced"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Mechanism and timing",
+        "result": "The audited statement explicitly sets recent payment amounts to NULL; all 4,932 rows in its pre-update window are now null, while 226 later payments are non-null."
+      },
+      {
+        "point": "Prior values and competing pipeline explanation",
+        "result": "All 4,932 null payments had shipment records before the update, with non-null insured values. Shipment code reads payment amount and rejects missing declared values."
+      },
+      {
+        "point": "Legitimate operation",
+        "result": "The available runbook documents database auditing but does not establish a retention or redaction reason for this update. The operator's intent remains unknown."
+      }
+    ],
+    "strongest_objection": "The audit establishes what was executed, not why. A deliberate, separately documented data-handling operation cannot be ruled out on the available evidence.",
+    "reason": "The direct update's explicit effect, matching row count and window, and independent pre-update shipment evidence support the diagnosis over an upstream or payment-job cause. No available documentation establishes that the nulling was expected.",
+    "evidence": [
+      {
+        "id": "E13",
+        "quote": "2026-12-24T11:31:13Z | data_engineer | UPDATE | UPDATE payments SET amount = NULL WHERE paid_at > now() - interval '1 day'"
+      },
+      {
+        "id": "E35",
+        "quote": "inside_update | 4932 | 4932"
+      },
+      {
+        "id": "E35",
+        "quote": "after_update | 226 | 0"
+      },
+      {
+        "id": "E36",
+        "quote": "4932 | 4932 | 4932 | 0"
+      },
+      {
+        "id": "E37",
+        "quote": "jobs/shipments.py:16:         unpriced = [p for p in payments if p[\"declared_value\"] is None]"
+      },
+      {
+        "id": "E16",
+        "quote": "docs/runbook.md:7: - Database changes made by anyone are recorded in `ops.ddl_audit`."
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "not reproduced",
+    "comparison": [
+      {
+        "what": "orders: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "orders: rows per run",
+        "with_change": 42,
+        "without_change": 41
+      },
+      {
+        "what": "payments: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "payments: rows per run",
+        "with_change": 42,
+        "without_change": 41
+      }
+    ],
+    "evidence_id": "E39"
+  },
+  "lineage": [
+    [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    [
+      "orders",
+      "public.orders"
+    ],
+    [
+      "payment_provider_api",
+      "payments"
+    ],
+    [
+      "payments",
+      "public.payments"
+    ],
+    [
+      "public.orders",
+      "payments"
+    ],
+    [
+      "public.payments",
+      "shipments"
+    ],
+    [
+      "public.shipments",
+      "delivery_dashboard"
+    ],
+    [
+      "shipments",
+      "public.shipments"
+    ]
+  ],
+  "causal_path": [
+    "public.payments"
+  ],
+  "missing_evidence": [
+    "The reason the data engineer executed the update is not established.",
+    "Dashboard totals were not independently reconciled against every source shipment."
+  ],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-24T11:31:18Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "public.payments"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-24T11:31:18Z",
+      "tool": "get_job_history",
+      "args": {
+        "since": "2026-12-24T09:00:00Z",
+        "limit": 40
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-24T11:31:18Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "public.payments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-24T11:31:18Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "payments|amount|null",
+        "since": "2026-12-24T10:00:00Z",
+        "order": "newest",
+        "limit": 40
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-24T11:31:30Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS total, count(*) FILTER (WHERE amount IS NULL) AS null_amounts, min(paid_at) AS earliest, max(paid_at) AS latest FROM public.payments"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-24T11:31:30Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-24T11:31:30Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-24T00:00:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-24T11:31:30Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-24T11:31:30Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": ".",
+        "service": "database",
+        "since": "2026-12-24T00:00:00Z",
+        "order": "newest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-24T11:31:30Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "amount|null_rate|payments"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-24T11:31:39Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT CASE WHEN p.paid_at <= '2026-12-24T11:31:13Z'::timestamptz THEN 'before_or_at_update' ELSE 'after_update' END AS payment_period, count(*) AS payments, count(*) FILTER (WHERE p.amount IS NULL) AS payment_amount_nulls, count(*) FILTER (WHERE o.amount IS NULL) AS order_amount_nulls, count(*) FILTER (WHERE p.amount = o.amount) AS amounts_match FROM public.payments p LEFT JOIN public.orders o ON o.order_id = p.order_id GROUP BY 1 ORDER BY 1"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-24T11:31:39Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT p.paid_at, count(*) AS payments, count(*) FILTER (WHERE p.amount IS NULL) AS null_amounts, count(*) FILTER (WHERE o.amount IS NOT NULL) AS orders_with_amount FROM public.payments p LEFT JOIN public.orders o ON o.order_id=p.order_id GROUP BY p.paid_at ORDER BY p.paid_at DESC LIMIT 12"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-24T11:31:39Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT at, db_user, command, statement FROM ops.ddl_audit ORDER BY at DESC LIMIT 30"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-24T11:31:39Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/payments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-24T11:31:39Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-24T11:31:39Z",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/runbook.md"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-24T11:31:39Z",
+      "tool": "list_changes",
+      "args": {
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-24T11:31:39Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": ".",
+        "service": "shipments",
+        "since": "2026-12-24T11:29:00Z",
+        "order": "newest",
+        "limit": 60
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-24T11:31:39Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "payments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-24T11:31:49Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS affected_payments, count(*) FILTER (WHERE s.payment_id IS NOT NULL) AS already_shipped, count(*) FILTER (WHERE s.payment_id IS NULL) AS awaiting_shipment, count(*) FILTER (WHERE s.payment_id IS NOT NULL AND s.insured_value = o.amount) AS shipped_insured_value_matches_order, count(*) FILTER (WHERE s.payment_id IS NOT NULL AND s.insured_value <> o.amount) AS shipped_insured_value_differs FROM public.payments p JOIN public.orders o ON o.order_id=p.order_id LEFT JOIN public.shipments s ON s.payment_id=p.payment_id WHERE p.amount IS NULL"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-24T11:31:49Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS last_3000, count(*) FILTER (WHERE amount IS NULL) AS null_amounts FROM (SELECT amount FROM public.payments ORDER BY paid_at DESC, payment_id DESC LIMIT 3000) p"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-24T11:31:49Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS payments, count(*) FILTER (WHERE o.order_id IS NULL) AS missing_orders, count(*) FILTER (WHERE o.amount IS NULL) AS null_order_amounts, count(*) FILTER (WHERE p.currency <> o.currency) AS currency_mismatches, count(*) FILTER (WHERE p.region <> o.region) AS region_mismatches FROM public.payments p LEFT JOIN public.orders o ON p.order_id=o.order_id WHERE p.amount IS NULL"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E23",
+      "at": "2026-12-24T11:31:49Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/delivery_dashboard.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E24",
+      "at": "2026-12-24T11:31:49Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E25",
+      "at": "2026-12-24T11:31:49Z",
+      "tool": "show_change",
+      "args": {
+        "change": "9c0d779"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E26",
+      "at": "2026-12-24T11:31:49Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-24T11:30:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E27",
+      "at": "2026-12-24T11:31:49Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "shipments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E28",
+      "at": "2026-12-24T11:32:04Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS payments_in_alert_window, count(*) FILTER (WHERE amount IS NULL) AS null_amounts, count(*) FILTER (WHERE paid_at > '2026-12-23T11:31:13Z'::timestamptz) AS inside_update_window FROM (SELECT amount, paid_at FROM public.payments WHERE paid_at <= '2026-12-24T11:31:13Z'::timestamptz ORDER BY paid_at DESC, payment_id DESC LIMIT 3000) p"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E29",
+      "at": "2026-12-24T11:32:04Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS affected_payments, min(s.shipped_at) AS first_shipped, max(s.shipped_at) AS last_shipped, count(*) FILTER (WHERE s.shipped_at <= '2026-12-24T11:31:13Z'::timestamptz) AS shipped_before_update FROM public.payments p JOIN public.shipments s ON s.payment_id=p.payment_id WHERE p.amount IS NULL"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E30",
+      "at": "2026-12-24T11:32:04Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "delivery_dashboard",
+        "since": "2026-12-24T11:30:45Z",
+        "limit": 12
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E31",
+      "at": "2026-12-24T11:32:04Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT snapshot_at, count(*) AS regions, sum(parcels) AS parcels, sum(insured_total) AS insured_total FROM public.delivery_dashboard GROUP BY snapshot_at ORDER BY snapshot_at DESC LIMIT 5"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E32",
+      "at": "2026-12-24T11:32:33Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "(?i)retention|redact|privacy|saniti[sz]|null|backfill|payments"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E33",
+      "at": "2026-12-24T11:32:33Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "UPDATE|amount|redact|retention|privacy|maintenance",
+        "since": "2026-12-24T10:30:00Z",
+        "until": "2026-12-24T11:40:00Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E34",
+      "at": "2026-12-24T11:32:33Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-23T00:00:00Z",
+        "limit": 40
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E35",
+      "at": "2026-12-24T11:32:40Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT CASE WHEN paid_at > TIMESTAMPTZ '2026-12-24 11:31:13+00' - INTERVAL '1 day' AND paid_at <= TIMESTAMPTZ '2026-12-24 11:31:13+00' THEN 'inside_update' WHEN paid_at > TIMESTAMPTZ '2026-12-24 11:31:13+00' THEN 'after_update' ELSE 'before_window' END AS period, count(*) AS payments, count(*) FILTER (WHERE amount IS NULL) AS null_amounts FROM public.payments GROUP BY 1 ORDER BY 1"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E36",
+      "at": "2026-12-24T11:32:40Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS null_payments, count(*) FILTER (WHERE s.shipped_at < TIMESTAMPTZ '2026-12-24 11:31:13+00') AS shipped_before_update, count(*) FILTER (WHERE s.insured_value IS NOT NULL) AS with_insured_value, count(*) FILTER (WHERE s.shipped_at >= TIMESTAMPTZ '2026-12-24 11:31:13+00') AS shipped_after_update FROM public.payments p LEFT JOIN public.shipments s USING (payment_id) WHERE p.amount IS NULL"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E37",
+      "at": "2026-12-24T11:32:40Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py",
+        "start": 1,
+        "end": 35
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E38",
+      "at": "2026-12-24T11:32:40Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-24T11:29:00Z",
+        "until": "2026-12-24T11:32:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E39",
+      "at": "2026-12-24T11:33:04Z",
+      "tool": "replay",
+      "args": {
+        "undo": "UPDATE payments SET amount = NULL WHERE paid_at > now() - interval '1 day'"
+      },
+      "kind": "replay",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "openai/gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 12,
+    "input_tokens": 107445,
+    "cached_input_tokens": 84059,
+    "output_tokens": 6231,
+    "reasoning_tokens": 1380,
+    "total_tokens": 113676,
+    "tool_calls": 31,
+    "doubter_tool_calls": 7,
+    "seconds": 109.9,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

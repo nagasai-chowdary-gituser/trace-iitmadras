@@ -1,0 +1,747 @@
+{
+  "id": "shipments-20261223-170654",
+  "error": null,
+  "signal": {
+    "id": "shipments-20261223-170654",
+    "detected_at": "2026-12-23T17:06:54Z",
+    "detected_by": "watcher",
+    "source": "log_error",
+    "entity": "shipments",
+    "symptom": "error in the log",
+    "observed": "2026-12-23T17:06:52Z ERROR shipments run=499 permission denied for table payments",
+    "also_seen": [
+      {
+        "source": "job_status",
+        "entity": "shipments",
+        "symptom": "job run did not succeed",
+        "observed": "status failed at 2026-12-23T17:06:52Z"
+      }
+    ]
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "authentication_permissions_connectivity",
+    "severity": "high",
+    "reason": "Shipments run 499 failed with permission denied on payments and produced no rows; the preceding run succeeded (E1, E2). The precise cause and downstream scope remain to be established."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "authentication_permissions_connectivity",
+    "severity": "high",
+    "title": "Payments SELECT revoke blocks shipments",
+    "summary": "A database administrator revoked the shipments service role’s SELECT access to payments immediately after the last successful shipments run. The next run failed, leaving 42 payments unshipped at alert time; dashboard figures may consequently be incomplete.",
+    "symptom_component": "shipments",
+    "root_cause": {
+      "statement": "Revoking SELECT on payments from svc_shipments prevented the shipments job from reading its required input.",
+      "component": "public.payments",
+      "change_ref": "REVOKE SELECT ON payments FROM svc_shipments",
+      "evidence": [
+        {
+          "id": "E17",
+          "quote": "2026-12-23T17:06:37Z | platform_admin | REVOKE | REVOKE SELECT ON payments FROM svc_shipments"
+        },
+        {
+          "id": "E11",
+          "quote": "jobs/shipments.py:10:     with job_run(\"shipments\", \"svc_shipments\") as run:"
+        },
+        {
+          "id": "E11",
+          "quote": "jobs/shipments.py:12:             \"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \""
+        },
+        {
+          "id": "E5",
+          "quote": "  grants (role=privileges/grantor; r=select a=insert w=update d=delete): {platform_admin=arwdDxt/platform_admin,svc_payments=ar/platform_admin,agent_ro=r/platform_admin}"
+        },
+        {
+          "id": "E1",
+          "quote": "shipments.log:14: 2026-12-23T17:06:52Z ERROR shipments run=499 permission denied for table payments"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-23T17:06:36Z",
+      "evidence_id": "E2"
+    },
+    "first_bad": {
+      "time": "2026-12-23T17:06:52Z",
+      "evidence_id": "E2"
+    },
+    "causal_chain": [
+      {
+        "step": "Payments job successfully produced 42 rows for the next shipments run.",
+        "component": "payments",
+        "evidence": [
+          {
+            "id": "E6",
+            "quote": "498 | payments | 2026-12-23T17:06:50Z | 2026-12-23T17:06:52Z | success | 42 | 42 | NULL | c3e8929"
+          },
+          {
+            "id": "E18",
+            "quote": "4938 | 42 | 0 | 2026-12-23T17:06:50Z"
+          }
+        ]
+      },
+      {
+        "step": "An administrator revoked the shipments role's SELECT privilege on payments.",
+        "component": "public.payments",
+        "evidence": [
+          {
+            "id": "E17",
+            "quote": "2026-12-23T17:06:37Z | platform_admin | REVOKE | REVOKE SELECT ON payments FROM svc_shipments"
+          },
+          {
+            "id": "E12",
+            "quote": "db/migrations/003_access.sql:7: GRANT SELECT ON payments TO svc_shipments;"
+          }
+        ]
+      },
+      {
+        "step": "The shipments job's payment query ran as the affected role and failed with permission denied before producing rows.",
+        "component": "shipments",
+        "evidence": [
+          {
+            "id": "E11",
+            "quote": "jobs/shipments.py:10:     with job_run(\"shipments\", \"svc_shipments\") as run:"
+          },
+          {
+            "id": "E11",
+            "quote": "jobs/shipments.py:12:             \"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \""
+          },
+          {
+            "id": "E1",
+            "quote": "shipments.log:15: 2026-12-23T17:06:52Z INFO shipments run=499 finished status=failed rows_in=0 rows_out=0"
+          }
+        ]
+      },
+      {
+        "step": "At alert time, 42 payments remained unshipped.",
+        "component": "public.shipments",
+        "evidence": [
+          {
+            "id": "E18",
+            "quote": "payments_before_alert | unshipped_at_alert | unshipped_missing_amount | earliest_unshipped"
+          },
+          {
+            "id": "E18",
+            "quote": "4938 | 42 | 0 | 2026-12-23T17:06:50Z"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-23T17:06:36Z",
+        "event": "Shipments run 495 succeeded with 34 output rows.",
+        "role": "context",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-23T17:06:37Z",
+        "event": "platform_admin revoked SELECT on payments from svc_shipments.",
+        "role": "cause",
+        "evidence_id": "E17"
+      },
+      {
+        "time": "2026-12-23T17:06:52Z",
+        "event": "Payments run 498 succeeded with 42 output rows.",
+        "role": "effect",
+        "evidence_id": "E6"
+      },
+      {
+        "time": "2026-12-23T17:06:52Z",
+        "event": "Shipments run 499 failed with permission denied for payments.",
+        "role": "effect",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-23T17:06:52Z",
+        "event": "Delivery dashboard run 500 succeeded despite the shipments failure.",
+        "role": "effect",
+        "evidence_id": "E14"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "A database permission change removed required payments access.",
+        "status": "confirmed",
+        "reason": "The audit records the revoke after the last successful run, the current grant list omits the role, and the existing query fails on that table.",
+        "evidence_ids": [
+          "E17",
+          "E5",
+          "E11",
+          "E2"
+        ]
+      },
+      {
+        "statement": "A recent code or configuration change introduced a payments read.",
+        "status": "rejected",
+        "reason": "The two recent commits only change the carrier label and provider timeout; the shipments job already reads payments, and its code was not changed by those commits.",
+        "evidence_ids": [
+          "E9",
+          "E10",
+          "E11",
+          "E20"
+        ]
+      },
+      {
+        "statement": "An upstream payments or connectivity failure caused the shipments failure.",
+        "status": "rejected",
+        "reason": "Payments succeeded and the unshipped payments had no missing amounts; the shipments error explicitly reports a table permission denial.",
+        "evidence_ids": [
+          "E6",
+          "E18",
+          "E1"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "public.shipments",
+        "impact": "42 payments were unshipped at the alert time.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E18",
+            "quote": "payments_before_alert | unshipped_at_alert | unshipped_missing_amount | earliest_unshipped"
+          },
+          {
+            "id": "E18",
+            "quote": "4938 | 42 | 0 | 2026-12-23T17:06:50Z"
+          }
+        ]
+      },
+      {
+        "component": "delivery_dashboard",
+        "impact": "Dashboard snapshots may understate parcels relative to payments awaiting shipment, despite the dashboard job succeeding.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E21",
+            "quote": "jobs/delivery_dashboard.py:9:             \"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+          },
+          {
+            "id": "E18",
+            "quote": "4938 | 42 | 0 | 2026-12-23T17:06:50Z"
+          },
+          {
+            "id": "E14",
+            "quote": "500 | delivery_dashboard | 2026-12-23T17:06:52Z | 2026-12-23T17:06:52Z | success | 734 | 4 | NULL | c3e8929"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "The reason the administrator revoked the privilege is not established."
+    ],
+    "recommended_fix": "Have an authorized database administrator restore the intended SELECT grant to svc_shipments after reviewing the revoke, then rerun shipments and verify the backlog clears and dashboard snapshots recover."
+  },
+  "confidence": {
+    "score": 0.95,
+    "level": "high",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.25,
+        "out_of": 0.25,
+        "why": "code, data, job_history, logs, schema"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "public.payments feeds shipments"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "2 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0.2,
+        "out_of": 0.2,
+        "why": "confirmed"
+      },
+      {
+        "factor": "Upper limit",
+        "points": 0,
+        "out_of": 0,
+        "why": "never above 95%, because evidence is not certainty"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Mechanism and effective access",
+        "result": "The job connects using its supplied service role, and that role currently lacks SELECT on payments while retaining access to shipments. The logged error names payments."
+      },
+      {
+        "point": "Timing and recurrence",
+        "result": "The revoke followed the last successful run; the next run and three subsequent runs failed with the same permission error."
+      },
+      {
+        "point": "Concurrent changes and legitimate schedule",
+        "result": "The simultaneous code changes adjust a carrier label and payment-provider timeout, not the shipments query. The runbook specifies shipments in the normal pipeline; the calendar lists no December closure."
+      },
+      {
+        "point": "Impact and upstream motive",
+        "result": "The supplied alert-time aggregate reports 42 unshipped payments, but it does not establish why the administrator revoked access."
+      }
+    ],
+    "strongest_objection": "The administrator's reason for the revoke and whether it was an intentional security action are unknown; restoring access without reviewing that reason could be inappropriate.",
+    "reason": "The revoke, the failed payment-table read under svc_shipments, and the current effective privilege state provide a direct explanation that the timing and competing changes do not contradict.",
+    "evidence": [
+      {
+        "id": "E17",
+        "quote": "2026-12-23T17:06:37Z | platform_admin | REVOKE | REVOKE SELECT ON payments FROM svc_shipments"
+      },
+      {
+        "id": "E28",
+        "quote": "False | True | True"
+      },
+      {
+        "id": "E22",
+        "quote": "jobs/common.py:43:     conn = psycopg.connect(host=os.environ[\"DB_HOST\"], dbname=os.environ[\"DB_NAME\"], user=role,"
+      },
+      {
+        "id": "E24",
+        "quote": "499 | shipments | 2026-12-23T17:06:52Z | 2026-12-23T17:06:52Z | failed | 0 | 0 | permission denied for table payments | c3e8929"
+      },
+      {
+        "id": "E24",
+        "quote": "511 | shipments | 2026-12-23T17:07:37Z | 2026-12-23T17:07:37Z | failed | 0 | 0 | permission denied for table payments | c3e8929"
+      },
+      {
+        "id": "E9",
+        "quote": "+  default_carrier: ground"
+      },
+      {
+        "id": "E10",
+        "quote": "+  request_timeout_seconds: 12"
+      },
+      {
+        "id": "E26",
+        "quote": "docs/runbook.md:3: The pipeline runs on the schedule in `config/platform.yaml`: orders, payments, shipments, delivery_dashboard."
+      },
+      {
+        "id": "E18",
+        "quote": "4938 | 42 | 0 | 2026-12-23T17:06:50Z"
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "confirmed",
+    "comparison": [
+      {
+        "what": "payments: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "payments: rows per run",
+        "with_change": 37,
+        "without_change": 45
+      },
+      {
+        "what": "shipments: failed runs",
+        "with_change": "2 of 2 (permission denied for table payments)",
+        "without_change": "0 of 2"
+      }
+    ],
+    "evidence_id": "E29"
+  },
+  "lineage": [
+    [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    [
+      "orders",
+      "public.orders"
+    ],
+    [
+      "payment_provider_api",
+      "payments"
+    ],
+    [
+      "payments",
+      "public.payments"
+    ],
+    [
+      "public.orders",
+      "payments"
+    ],
+    [
+      "public.payments",
+      "shipments"
+    ],
+    [
+      "public.shipments",
+      "delivery_dashboard"
+    ],
+    [
+      "shipments",
+      "public.shipments"
+    ]
+  ],
+  "causal_path": [
+    "public.payments",
+    "shipments",
+    "public.shipments"
+  ],
+  "missing_evidence": [
+    "The reason the administrator revoked the privilege is not established."
+  ],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-23T17:06:57Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "shipments|permission denied",
+        "since": "2026-12-23T16:00:00Z",
+        "until": "2026-12-23T17:06:54Z",
+        "order": "newest",
+        "limit": 50
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-23T17:06:57Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-23T17:07:09Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-23T17:00:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-23T17:07:09Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "shipments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-23T17:07:09Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "payments"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-23T17:07:09Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "since": "2026-12-23T17:05:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-23T17:07:09Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-23T17:07:09Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "grant|revoke|role|permission|payments",
+        "since": "2026-12-23T17:05:00Z",
+        "order": "newest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-23T17:07:14Z",
+      "tool": "show_change",
+      "args": {
+        "change": "c3e8929"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-23T17:07:14Z",
+      "tool": "show_change",
+      "args": {
+        "change": "de5f328"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-23T17:07:14Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-23T17:07:14Z",
+      "tool": "read_file",
+      "args": {
+        "path": "db/migrations/003_access.sql"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-23T17:07:14Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-23T17:07:14Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "delivery_dashboard",
+        "since": "2026-12-23T17:05:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-23T17:07:14Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-23T17:07:14Z",
+      "tool": "read_file",
+      "args": {
+        "path": "db/migrations/004_audit.sql"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-23T17:07:22Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT at, db_user, command, statement FROM ops.ddl_audit WHERE at >= '2026-12-23T16:50:00Z' AND at <= '2026-12-23T17:06:54Z' ORDER BY at"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-23T17:07:22Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS payments_before_alert, count(*) FILTER (WHERE s.payment_id IS NULL OR s.shipped_at > '2026-12-23T17:06:54Z') AS unshipped_at_alert, count(*) FILTER (WHERE (s.payment_id IS NULL OR s.shipped_at > '2026-12-23T17:06:54Z') AND p.amount IS NULL) AS unshipped_missing_amount, min(p.paid_at) FILTER (WHERE s.payment_id IS NULL OR s.shipped_at > '2026-12-23T17:06:54Z') AS earliest_unshipped FROM public.payments p LEFT JOIN public.shipments s ON p.payment_id = s.payment_id WHERE p.paid_at <= '2026-12-23T17:06:54Z'"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-23T17:07:22Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS recent_payments, count(*) FILTER (WHERE amount IS NULL) AS missing_amount, min(paid_at) AS first_payment, max(paid_at) AS last_payment FROM public.payments WHERE paid_at > '2026-12-23T17:06:36Z' AND paid_at <= '2026-12-23T17:06:54Z'"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-23T17:07:22Z",
+      "tool": "list_changes",
+      "args": {
+        "limit": 60
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-23T17:07:22Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/delivery_dashboard.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-23T17:07:22Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E23",
+      "at": "2026-12-23T17:07:51Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "revoke|grant|permission|maintenance|security|shipments",
+        "since": "2026-12-23T17:00:00Z",
+        "order": "newest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E24",
+      "at": "2026-12-23T17:07:51Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-23T16:50:00Z",
+        "limit": 50
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E25",
+      "at": "2026-12-23T17:07:51Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-23T16:00:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E26",
+      "at": "2026-12-23T17:07:56Z",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/runbook.md"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E27",
+      "at": "2026-12-23T17:07:56Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/calendar.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E28",
+      "at": "2026-12-23T17:07:56Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT has_table_privilege('svc_shipments', 'public.payments', 'SELECT') AS shipments_can_select_payments, has_table_privilege('svc_shipments', 'public.shipments', 'SELECT') AS shipments_can_select_shipments, has_table_privilege('svc_shipments', 'public.shipments', 'INSERT') AS shipments_can_insert_shipments;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E29",
+      "at": "2026-12-23T17:08:22Z",
+      "tool": "replay",
+      "args": {
+        "undo": "REVOKE SELECT ON payments FROM svc_shipments"
+      },
+      "kind": "replay",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 11,
+    "input_tokens": 81563,
+    "cached_input_tokens": 60168,
+    "output_tokens": 4682,
+    "reasoning_tokens": 544,
+    "total_tokens": 86245,
+    "tool_calls": 22,
+    "doubter_tool_calls": 6,
+    "seconds": 88.1,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "model": "gpt-6.1-terra",
+  "served_model": "gpt-6.1-terra",
+  "reasoning_effort": null,
+  "model_calls": 13,
+  "input_tokens": 119052,
+  "cached_input_tokens": 85416,
+  "output_tokens": 6298,
+  "reasoning_tokens": 940,
+  "total_tokens": 125350,
+  "tool_calls": 32,
+  "doubter_tool_calls": 10,
+  "seconds": 110.2,
+  "limits": {
+    "tool_calls": 40,
+    "doubter_tool_calls": 10,
+    "rounds": 3,
+    "total_tokens": 600000,
+    "model_turns": 40,
+    "seconds": 600,
+    "evidence_chars": 6000,
+    "sql_rows": 40,
+    "submit_attempts": 4
+  }
+}

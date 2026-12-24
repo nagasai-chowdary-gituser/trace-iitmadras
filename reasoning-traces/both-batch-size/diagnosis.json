@@ -1,0 +1,921 @@
+{
+  "id": "payments-20261223-171351",
+  "error": null,
+  "signal": {
+    "id": "payments-20261223-171351",
+    "detected_at": "2026-12-23T17:13:51Z",
+    "detected_by": "watcher",
+    "source": "log_error",
+    "entity": "payments",
+    "symptom": "error in the log",
+    "observed": "2026-12-23T17:13:50Z ERROR payments run=514 payment provider returned HTTP 429: {\"error\":\"rate_limited\",\"message\":\"burst limit is 25 items, request had 45\"}",
+    "also_seen": [
+      {
+        "source": "job_status",
+        "entity": "payments",
+        "symptom": "job run did not succeed",
+        "observed": "status failed at 2026-12-23T17:13:50Z"
+      }
+    ]
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "api_failure_rate_limit_dependency",
+    "severity": "high",
+    "reason": "Payments runs are failing with provider HTTP 429 and no output; pending input grew from 45 to 156 across consecutive failures."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "api_failure_rate_limit_dependency",
+    "severity": "high",
+    "title": "Payments batch size exceeds provider burst limit",
+    "summary": "Commit 15d71d2 raised the payment batch size from 20 to 60; the first subsequent run sent 45 charges against the provider's 25-item limit and failed. Unpaid orders are accumulating, while an earlier, separate schema mismatch has already produced null payment amounts and shipment failures.",
+    "symptom_component": "payments",
+    "root_cause": {
+      "statement": "Commit 15d71d2 increased payments batch_size from 20 to 60, causing requests to exceed the provider's 25-item burst limit.",
+      "component": "payments",
+      "change_ref": "15d71d2",
+      "evidence": [
+        {
+          "id": "E9",
+          "quote": "-  batch_size: 20"
+        },
+        {
+          "id": "E9",
+          "quote": "+  batch_size: 60"
+        },
+        {
+          "id": "E14",
+          "quote": "jobs/payments.py:43:             batch = [to_payment(o) for o in orders[start:start + size]]"
+        },
+        {
+          "id": "E14",
+          "quote": "jobs/payments.py:44:             charge(batch, config)"
+        },
+        {
+          "id": "E2",
+          "quote": "payments.log:26: 2026-12-23T17:13:50Z ERROR payments run=514 payment provider returned HTTP 429: {\"error\":\"rate_limited\",\"message\":\"burst limit is 25 items, request had 45\"}"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-23T17:13:37Z",
+      "evidence_id": "E2"
+    },
+    "first_bad": {
+      "time": "2026-12-23T17:13:50Z",
+      "evidence_id": "E2"
+    },
+    "causal_chain": [
+      {
+        "step": "Orders produced 45 records, within the configured 34–45 range, and all had amounts; none of these orders had payments when queried.",
+        "component": "public.orders",
+        "evidence": [
+          {
+            "id": "E17",
+            "quote": "513 | orders | 2026-12-23T17:13:49Z | 2026-12-23T17:13:49Z | success | 0 | 45 | NULL | 1471ce4"
+          },
+          {
+            "id": "E15",
+            "quote": "config/platform.yaml:6:   max_per_run: 45"
+          },
+          {
+            "id": "E20",
+            "quote": "513 | 45 | 45 | 340.94 | 4942.64 | 0 | 0"
+          }
+        ]
+      },
+      {
+        "step": "The payments configuration increased the batch size from 20 to 60, and payments uses that setting to slice pending orders into requests.",
+        "component": "payments",
+        "evidence": [
+          {
+            "id": "E9",
+            "quote": "+  batch_size: 60"
+          },
+          {
+            "id": "E14",
+            "quote": "jobs/payments.py:39:         size = config[\"batch_size\"]"
+          },
+          {
+            "id": "E14",
+            "quote": "jobs/payments.py:43:             batch = [to_payment(o) for o in orders[start:start + size]]"
+          },
+          {
+            "id": "E14",
+            "quote": "jobs/payments.py:44:             charge(batch, config)"
+          }
+        ]
+      },
+      {
+        "step": "The provider rejected the 45-item request because its burst limit was 25, and the payment run failed before writing any rows.",
+        "component": "payment_provider_api",
+        "evidence": [
+          {
+            "id": "E2",
+            "quote": "payments.log:26: 2026-12-23T17:13:50Z ERROR payments run=514 payment provider returned HTTP 429: {\"error\":\"rate_limited\",\"message\":\"burst limit is 25 items, request had 45\"}"
+          },
+          {
+            "id": "E2",
+            "quote": "payments.log:27: 2026-12-23T17:13:50Z INFO payments run=514 finished status=failed rows_in=45 rows_out=0"
+          },
+          {
+            "id": "E14",
+            "quote": "jobs/payments.py:44:             charge(batch, config)"
+          },
+          {
+            "id": "E14",
+            "quote": "jobs/payments.py:46:                 \"INSERT INTO payments (order_id, region, amount, currency, status) \""
+          }
+        ]
+      },
+      {
+        "step": "Repeated failures left unpaid orders accumulating; later requests reached 60 items and were also rejected.",
+        "component": "public.payments",
+        "evidence": [
+          {
+            "id": "E27",
+            "quote": "534 | payments | 2026-12-23T17:15:05Z | 2026-12-23T17:15:05Z | failed | 200 | 0 | payment provider returned HTTP 429: {\"error\":\"rate_limited\",\"message\":\"burst limit is 25 items, request had 60\"} | 1471ce4"
+          },
+          {
+            "id": "E30",
+            "quote": "236 | 0 | 2026-12-23T17:13:49Z | 2026-12-23T17:15:04Z"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-23T17:12:49Z",
+        "event": "An earlier database rename changed orders.amount to total_amount; this is context for a separate data-quality issue.",
+        "role": "context",
+        "evidence_id": "E28"
+      },
+      {
+        "time": "2026-12-23T17:12:51Z",
+        "event": "Shipments had already failed on missing declared values before the batch-size change.",
+        "role": "context",
+        "evidence_id": "E32"
+      },
+      {
+        "time": "2026-12-23T17:13:37Z",
+        "event": "Last payment run successful with respect to the 429 symptom, using batches of 20; its payment amounts were nevertheless null.",
+        "role": "context",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-23T17:13:38Z",
+        "event": "Commit 15d71d2 raised the payments batch size from 20 to 60.",
+        "role": "cause",
+        "evidence_id": "E9"
+      },
+      {
+        "time": "2026-12-23T17:13:49Z",
+        "event": "Orders run 513 successfully produced 45 orders.",
+        "role": "effect",
+        "evidence_id": "E17"
+      },
+      {
+        "time": "2026-12-23T17:13:50Z",
+        "event": "Payments run 514 first failed with a 429 for a 45-item request against a 25-item limit.",
+        "role": "effect",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-23T17:15:05Z",
+        "event": "Payments continued failing, with the run input reaching its configured cap of 200.",
+        "role": "effect",
+        "evidence_id": "E27"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "The payments batch-size change caused requests to exceed the provider limit.",
+        "status": "confirmed",
+        "reason": "The configuration increased from 20 to 60, the code uses that value for each request, and the provider explicitly rejected 45 items against a 25-item limit.",
+        "evidence_ids": [
+          "E9",
+          "E14",
+          "E2"
+        ]
+      },
+      {
+        "statement": "The provider independently lowered its limit or degraded and that alone caused the incident.",
+        "status": "rejected",
+        "reason": "The observed configured request size exceeds the reported current limit; no provider degradation is needed to explain the rejection. Historical provider limit information was not available.",
+        "evidence_ids": [
+          "E9",
+          "E14",
+          "E2"
+        ]
+      },
+      {
+        "statement": "An abnormal upstream volume or malformed orders caused the 429.",
+        "status": "rejected",
+        "reason": "The first bad input of 45 is within configured volume and all 45 source amounts are populated; the provider explicitly identified the oversized request as the reason.",
+        "evidence_ids": [
+          "E15",
+          "E17",
+          "E20",
+          "E2"
+        ]
+      },
+      {
+        "statement": "A timeout or carrier-label change caused the 429.",
+        "status": "rejected",
+        "reason": "The nearby changes modified timeout and the shipment carrier label, while the provider reported an item-count limit and the batch size separately changed.",
+        "evidence_ids": [
+          "E8",
+          "E10",
+          "E9",
+          "E2"
+        ]
+      },
+      {
+        "statement": "The earlier schema rename independently caused null amounts in successful payments and shipment failures.",
+        "status": "confirmed",
+        "reason": "The database renamed amount to total_amount, but payment conversion still reads amount; source orders have values while their payments do not, and shipment failures began before this alert.",
+        "evidence_ids": [
+          "E28",
+          "E14",
+          "E20",
+          "E32"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "public.payments",
+        "impact": "No payment rows were produced by the first failed run; a later query found 236 unpaid orders with populated source amounts.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E2",
+            "quote": "payments.log:27: 2026-12-23T17:13:50Z INFO payments run=514 finished status=failed rows_in=45 rows_out=0"
+          },
+          {
+            "id": "E30",
+            "quote": "236 | 0 | 2026-12-23T17:13:49Z | 2026-12-23T17:15:04Z"
+          }
+        ]
+      },
+      {
+        "component": "shipments",
+        "impact": "New unpaid orders cannot reach shipment processing until payments are captured; shipment runs were already failing independently because existing captured payments have null amounts.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E3",
+            "quote": "downstream, nearest first: public.payments (distance 1), shipments (distance 2), public.shipments (distance 3), delivery_dashboard (distance 4), public.delivery_dashboard (distance 5)"
+          },
+          {
+            "id": "E23",
+            "quote": "jobs/shipments.py:12:             \"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \""
+          },
+          {
+            "id": "E32",
+            "quote": "shipments.log:14: 2026-12-23T17:12:51Z ERROR shipments run=499 cannot calculate insurance premium for 38 of 38 parcels: declared value is missing"
+          }
+        ]
+      },
+      {
+        "component": "delivery_dashboard",
+        "impact": "New unpaid orders cannot contribute to shipment-based dashboard snapshots until they are paid and shipped; the dashboard was already affected by the earlier shipment failure.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E24",
+            "quote": "jobs/delivery_dashboard.py:9:             \"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+          },
+          {
+            "id": "E18",
+            "quote": "499 | shipments | 2026-12-23T17:12:51Z | 2026-12-23T17:12:51Z | failed | 38 | 0 | cannot calculate insurance premium for 38 of 38 parcels: declared value is missing | 1fecec7"
+          },
+          {
+            "id": "E30",
+            "quote": "236 | 0 | 2026-12-23T17:13:49Z | 2026-12-23T17:15:04Z"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "The provider's historical burst-limit policy and transaction records were not available; prior limit changes and external charge side effects cannot be independently verified."
+    ],
+    "recommended_fix": "Restore a batch size no greater than the provider limit, such as 20, and enforce the limit in validation. Before replaying the backlog, fix the separate total_amount mapping, reconcile existing null-amount payments and provider transactions to avoid duplicate charges, then verify payment and shipment recovery."
+  },
+  "confidence": {
+    "score": 0.95,
+    "level": "high",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.25,
+        "out_of": 0.25,
+        "why": "change, code, data, job_history, logs"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "same component"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "3 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0.2,
+        "out_of": 0.2,
+        "why": "confirmed"
+      },
+      {
+        "factor": "Upper limit",
+        "points": 0,
+        "out_of": 0,
+        "why": "never above 95%, because evidence is not certainty"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Configuration mechanism and timing",
+        "result": "The batch-size change precedes the first failing run; configuration is read from the platform YAML, and payment code slices orders by that size before calling the provider. The previous run succeeded with batches of 20."
+      },
+      {
+        "point": "Competing simultaneous changes",
+        "result": "The simultaneous provider change reduced the timeout, and the other changed a shipment carrier label; neither explains the provider's explicit item-count rejection as well as the batch increase."
+      },
+      {
+        "point": "Earlier schema mismatch",
+        "result": "The amount rename and shipment failures began before the batch-size change, but payment jobs continued to succeed until the oversized-request 429. This is a separate consequential issue, not a better explanation of the reported 429."
+      },
+      {
+        "point": "Persistence and incident status",
+        "result": "Subsequent runs continued failing with 60-item requests; the runbook does not document this behavior as expected."
+      }
+    ],
+    "strongest_objection": "The provider's historical burst limit and transaction records are unavailable; a coincident provider policy change or external charge effects cannot be independently excluded, and the earlier amount-mapping fault remains a serious separate issue.",
+    "reason": "The 20-to-60 change, actual request construction, preceding successes, and explicit provider errors together explain the first failure and repeated subsequent failures better than the alternatives tested.",
+    "evidence": [
+      {
+        "id": "E9",
+        "quote": "+  batch_size: 60"
+      },
+      {
+        "id": "E36",
+        "quote": "jobs/common.py:18:     return yaml.safe_load((ROOT / \"config\" / \"platform.yaml\").read_text())"
+      },
+      {
+        "id": "E14",
+        "quote": "jobs/payments.py:43:             batch = [to_payment(o) for o in orders[start:start + size]]"
+      },
+      {
+        "id": "E37",
+        "quote": "510 | payments | 2026-12-23T17:13:35Z | 2026-12-23T17:13:37Z | success | 41 | 41 | NULL | 1fecec7"
+      },
+      {
+        "id": "E35",
+        "quote": "payments.log:26: 2026-12-23T17:13:50Z ERROR payments run=514 payment provider returned HTTP 429: {\"error\":\"rate_limited\",\"message\":\"burst limit is 25 items, request had 45\"}"
+      },
+      {
+        "id": "E10",
+        "quote": "+  request_timeout_seconds: 10"
+      },
+      {
+        "id": "E38",
+        "quote": "shipments.log:14: 2026-12-23T17:12:51Z ERROR shipments run=499 cannot calculate insurance premium for 38 of 38 parcels: declared value is missing"
+      },
+      {
+        "id": "E35",
+        "quote": "payments.log:50: 2026-12-23T17:15:50Z ERROR payments run=546 payment provider returned HTTP 429: {\"error\":\"rate_limited\",\"message\":\"burst limit is 25 items, request had 60\"}"
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "confirmed",
+    "comparison": [
+      {
+        "what": "orders: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "orders: rows per run",
+        "with_change": 36,
+        "without_change": 39
+      },
+      {
+        "what": "payments: failed runs",
+        "with_change": "2 of 2 (payment provider returned HTTP 429: {\"error\":\"rate_limited\",\"message\":\"burst limit is 25 items, request had 60\"})",
+        "without_change": "0 of 2"
+      }
+    ],
+    "evidence_id": "E39"
+  },
+  "lineage": [
+    [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    [
+      "orders",
+      "public.orders"
+    ],
+    [
+      "payment_provider_api",
+      "payments"
+    ],
+    [
+      "payments",
+      "public.payments"
+    ],
+    [
+      "public.orders",
+      "payments"
+    ],
+    [
+      "public.payments",
+      "shipments"
+    ],
+    [
+      "public.shipments",
+      "delivery_dashboard"
+    ],
+    [
+      "shipments",
+      "public.shipments"
+    ]
+  ],
+  "causal_path": [
+    "payments",
+    "public.payments"
+  ],
+  "missing_evidence": [
+    "The provider's historical burst-limit policy and transaction records were not available; prior limit changes and external charge side effects cannot be independently verified."
+  ],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-23T17:14:44Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "limit": 15
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-23T17:14:44Z",
+      "tool": "search_logs",
+      "args": {
+        "service": "payments",
+        "since": "2026-12-23T16:45:00Z",
+        "order": "newest",
+        "limit": 60
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-23T17:14:52Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "payments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-23T17:14:52Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-23T17:00:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-23T17:14:52Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-23T17:14:52Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-23T17:14:52Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "(?i)(batch|burst|payments|429)"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "show_change",
+      "args": {
+        "change": "1471ce4"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "show_change",
+      "args": {
+        "change": "15d71d2"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "show_change",
+      "args": {
+        "change": "d190120"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "show_change",
+      "args": {
+        "change": "1fecec7"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "show_change",
+      "args": {
+        "change": "eed1541"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "show_change",
+      "args": {
+        "change": "eafe46b"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/payments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/orders.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "orders",
+        "since": "2026-12-23T17:11:00Z",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-23T17:11:00Z",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-23T17:14:58Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "delivery_dashboard",
+        "since": "2026-12-23T17:11:00Z",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-23T17:15:06Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT o.run_id, COUNT(*) AS orders, COUNT(o.total_amount) AS with_amount, MIN(o.total_amount) AS min_amount, MAX(o.total_amount) AS max_amount, COUNT(p.payment_id) AS paid, COUNT(p.amount) AS payments_with_amount FROM public.orders o LEFT JOIN public.payments p ON p.order_id = o.order_id WHERE o.run_id IN (493,497,501,505,509,513) GROUP BY o.run_id ORDER BY o.run_id;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-23T17:15:06Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT date_trunc('minute', paid_at) AS minute, COUNT(*) AS payments, COUNT(*) FILTER (WHERE amount IS NULL) AS missing_amount FROM public.payments WHERE paid_at >= '2026-12-23T17:11:00Z' GROUP BY 1 ORDER BY 1;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-23T17:15:06Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "(?i)(provider|burst|rate|429)",
+        "since": "2026-12-23T17:10:00Z",
+        "order": "oldest",
+        "limit": 60
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E23",
+      "at": "2026-12-23T17:15:06Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E24",
+      "at": "2026-12-23T17:15:06Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/delivery_dashboard.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E25",
+      "at": "2026-12-23T17:15:06Z",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/runbook.md"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E26",
+      "at": "2026-12-23T17:15:06Z",
+      "tool": "list_changes",
+      "args": {
+        "path": "config/platform.yaml",
+        "limit": 30
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E27",
+      "at": "2026-12-23T17:15:06Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E28",
+      "at": "2026-12-23T17:15:07Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT at, db_user, statement FROM ops.ddl_audit WHERE at >= '2026-12-23T17:00:00Z' ORDER BY at;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E29",
+      "at": "2026-12-23T17:15:07Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E30",
+      "at": "2026-12-23T17:15:14Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT COUNT(*) AS unpaid_orders, COUNT(*) FILTER (WHERE o.total_amount IS NULL) AS unpaid_missing_amount, MIN(o.created_at) AS oldest_unpaid, MAX(o.created_at) AS newest_unpaid FROM public.orders o LEFT JOIN public.payments p ON p.order_id = o.order_id WHERE p.order_id IS NULL;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E31",
+      "at": "2026-12-23T17:15:14Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT COUNT(*) AS unshipped_payments, COUNT(*) FILTER (WHERE p.amount IS NULL) AS missing_amount, MIN(p.paid_at) AS oldest_paid_at, MAX(p.paid_at) AS newest_paid_at FROM public.payments p LEFT JOIN public.shipments s ON s.payment_id = p.payment_id WHERE s.payment_id IS NULL;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E32",
+      "at": "2026-12-23T17:15:14Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "run=(498|510|514|515|499)\\b",
+        "order": "oldest",
+        "limit": 50
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E33",
+      "at": "2026-12-23T17:15:52Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "(?i)(burst.limit|rate_limited|4100|batch_size|load_config)"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E34",
+      "at": "2026-12-23T17:15:52Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-23T17:12:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E35",
+      "at": "2026-12-23T17:15:52Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "(?i)(429|rate.limit|provider|config|deploy)",
+        "since": "2026-12-23T17:12:30Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E36",
+      "at": "2026-12-23T17:15:56Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py",
+        "start": 1,
+        "end": 90
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E37",
+      "at": "2026-12-23T17:15:56Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "since": "2026-12-23T17:13:20Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E38",
+      "at": "2026-12-23T17:15:59Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "(?i)(declared value|429|captured)",
+        "since": "2026-12-23T17:12:35Z",
+        "until": "2026-12-23T17:14:06Z",
+        "order": "oldest",
+        "limit": 50
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E39",
+      "at": "2026-12-23T17:16:21Z",
+      "tool": "replay",
+      "args": {
+        "undo": "15d71d2"
+      },
+      "kind": "replay",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 13,
+    "input_tokens": 145273,
+    "cached_input_tokens": 112415,
+    "output_tokens": 6086,
+    "reasoning_tokens": 669,
+    "total_tokens": 151359,
+    "tool_calls": 32,
+    "doubter_tool_calls": 6,
+    "seconds": 99.8,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

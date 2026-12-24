@@ -1,10 +1,48 @@
-# Self-Healing Platform, Level 1
+<div align="center">
 
-A small logistics company runs a live data platform. When something breaks, a watcher notices the symptom and wakes an AI agent. The agent investigates with read-only access, finds the root cause, and proves it with evidence that code has checked. Nobody has to press a button.
+# Self-Healing Platform
 
-The agent only diagnoses. It suggests a fix and never applies one.
+### It wakes up when a data platform breaks, finds the root cause, and proves it.
 
-The [presentation](docs/presentation.pdf) explains it in 10 slides.
+IITM FedEx SMART Center Hackathon, Level 1: detection and root cause diagnosis
+
+**[Design document](docs/DESIGN.md)** &nbsp;|&nbsp; **[Approval packages](approval-packages/README.md)** &nbsp;|&nbsp; **[Reasoning traces](reasoning-traces/README.md)** &nbsp;|&nbsp; **[Usage declaration](docs/USAGE-DECLARATION.md)** &nbsp;|&nbsp; **[Presentation](docs/presentation.pdf)**
+
+![The agent investigating a live incident](docs/screenshots/console-investigating.png)
+
+| 15 of 15 | About 2 minutes | 0 | Read-only |
+|:---:|:---:|:---:|:---:|
+| correct in the final tests | from alert to proven cause | false alerts in 30 healthy minutes | it cannot change the platform |
+
+</div>
+
+An alarm tells you that something is broken. This agent tells you **why**, and shows the proof.
+
+A small logistics company runs a live data platform. When something breaks, a watcher notices the symptom and wakes an AI agent. The agent investigates with read-only access, finds the root cause, and proves it with evidence that code has checked. Nobody has to press a button. It suggests a fix and never applies one.
+
+We made the test incidents ourselves, and an earlier run scored 9 of 11 before we fixed the problems it showed. See [Results](#results).
+
+## Where to look
+
+| If you want to see | Open |
+|---|---|
+| One investigation, step by step | [A column renamed directly in the database](reasoning-traces/sql-renamed-column/reasoning.md) |
+| A mistake that causes no error at all | [An insurance premium 100 times too high](reasoning-traces/code-wrong-premium/reasoning.md) |
+| The agent saying that nothing is broken | [A regional holiday](reasoning-traces/fault-holiday-false-alarm/reasoning.md) |
+| The agent admitting that it does not know | [Printing stopped, cause not in the files](reasoning-traces/bundle-04/reasoning.md) |
+| What a person receives before approving a fix | [An approval package](approval-packages/sql-renamed-column.md) |
+| How it is built, and why | [Design document](docs/DESIGN.md) |
+| Models, tokens, cost, data and licences | [Usage declaration](docs/USAGE-DECLARATION.md) |
+
+## How it works in one picture
+
+![From something breaking to a checked report](docs/images/agent-investigation-flow.png)
+
+An AI can sound sure and still be wrong, so an answer has to pass three tests:
+
+1. **Code checks every quote.** Each claim must quote real evidence, word for word.
+2. **A second AI attacks the answer** and tries to disprove it.
+3. **A sandbox replays the change.** One private copy runs with it, and one without it.
 
 ## Start
 
@@ -87,35 +125,9 @@ Every investigation writes a folder in `reports/`:
 | `trace.jsonl` | Every step in order: hypotheses, tool calls, evidence, objections, replay |
 | `usage.json` | Model, tokens, tool calls, time and limits |
 
-## How it works
+## How it works in detail
 
-```mermaid
-flowchart LR
-  subgraph company["Company platform, :4000"]
-    direction TB
-    jobs["orders, payments, shipments, dashboard"] --> db[("Postgres")]
-    repo["Git repository"] --> jobs
-    jobs --> logs["Logs"]
-    faults["Fault controls"] -.-> repo
-    faults -.-> db
-    engineer["SQL and code pages"] --> repo
-    engineer --> db
-  end
-  subgraph observer["Agent"]
-    direction TB
-    watcher["Watcher, no AI"] --> investigator["Investigator"]
-    investigator --> check["Evidence check, in code"]
-    check --> doubter["Doubter"]
-    doubter -->|objection holds| investigator
-  end
-  db -->|SELECT only| watcher
-  logs -->|read-only| watcher
-  repo -->|read-only| investigator
-  doubter --> sandbox["Sandbox replay"]
-  repo -->|read-only| sandbox
-  sandbox --> report["Report and confidence"]
-  report --> console["Incident console, :3000"]
-```
+![System architecture](docs/images/system-architecture.png)
 
 1. **Watcher.** Plain Python, no AI. Every 3 seconds it looks for errors in logs, failed or late jobs, unusual row counts, new empty values, lost rows or tables, values of an unusual size, and stale tables. It learns the normal ranges from the platform's own history. It reports symptoms, never causes. Connected symptoms become one incident. An unrelated fault gets its own incident and waits in a queue.
 2. **Investigator.** It triages the alert, writes down at least two hypotheses, and gathers evidence with read-only tools. Every result gets an ID such as E7.
@@ -170,7 +182,7 @@ python tests/blind_test/run.py
 
 It resets the company before each fault, waits for the agent, and compares the answer with `tests/blind_test/expected.json`. The agent's container cannot see that folder. A wrong answer with a confidence of 60% or more is reported as a serious failure.
 
-### Results
+## Results
 
 From 23 December 2026, on a fresh clone with new volumes. **11 of 11 correct, no wrong answers.** The letters are the four faults in the order of the demo table. In `a-then-b`, the second fault starts while the first is being investigated.
 
@@ -224,7 +236,7 @@ To use the agent on another platform, change `agent/config/agent.yaml` and the m
 
 **Seeds.** The example bundles use fixed seeds (202 and 303), so they are always identical. The live company is random on purpose: orders, amounts and commit IDs differ after each reset. Model answers also vary between runs.
 
-**Folders.** `company_platform/` is the company, `fault_injector/` breaks it, `agent/` is the watcher and investigator, `console/` is the incident console, `ui/` holds the shared fonts and styles, `tests/` holds the tests.
+**Folders.** `company_platform/` is the company, `fault_injector/` breaks it, `agent/` is the watcher and investigator, `console/` is the incident console, `ui/` holds the shared fonts and styles, `tests/` holds the tests, `tools/` builds the approval packages and readable traces.
 
 ## Limitations
 
@@ -241,19 +253,6 @@ To use the agent on another platform, change `agent/config/agent.yaml` and the m
 - Model answers vary between runs. An investigation needs the internet and costs API tokens, roughly 60,000 to 150,000 each and most of them cached input.
 - The pages have no login and listen only on this computer (127.0.0.1).
 
-## Licences and tools used
+## Licences and AI use
 
-| Component | Licence |
-|---|---|
-| Python 3.12 | PSF |
-| PostgreSQL 16 | PostgreSQL |
-| Git | GPL-2.0 |
-| openai 3.76.1 | Apache-2.0 |
-| psycopg 3.3.11 | LGPL-3.0 |
-| FastAPI 0.168.4, PyYAML 6.0.5, pytest 9.2.0 | MIT |
-| uvicorn 0.58.0 | BSD-3-Clause |
-| IBM Plex Sans and Mono, in `ui/fonts` | SIL Open Font License 1.1 |
-
-All data is generated. No outside dataset is used.
-
-AI tools: the agent uses OpenAI `gpt-6.1-terra` while it runs. The code, tests, example bundles and this document were written with Claude Code (Anthropic).
+The [usage declaration](docs/USAGE-DECLARATION.md) lists the model, the tokens, the cost, the data and every licence. All data is generated. The agent uses OpenAI `gpt-6.1-terra` while it runs. The code, tests, example bundles and documents were written with Claude Code (Anthropic).

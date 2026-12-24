@@ -1,0 +1,559 @@
+{
+  "id": "bundle-01",
+  "error": null,
+  "signal": {
+    "source": "freshness monitor",
+    "component": "energy_raw.meter_readings",
+    "fired_at": "2026-11-17T09:05:00Z",
+    "symptom": "table has not been updated for more than 2 hours",
+    "id": "bundle-01"
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "authentication_permissions_connectivity",
+    "severity": "high",
+    "reason": "The hourly meter load failed at 07:00, 08:00 and 09:00 after succeeding at 06:00, and BigQuery logs report updateData permission denied on the alerted table."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "authentication_permissions_connectivity",
+    "severity": "high",
+    "title": "Loader lost BigQuery write access after project IAM change",
+    "summary": "The hourly meter loader stopped writing after its service account's project-level BigQuery Data Editor role was removed. Three consecutive runs failed with write permission denials, and the target freshness monitor fired.",
+    "symptom_component": "energy_raw.meter_readings",
+    "root_cause": {
+      "statement": "A project IAM policy change removed the loader service account's BigQuery Data Editor role, causing its writes to be denied.",
+      "component": "meter-readings-load",
+      "change_ref": "SetIamPolicy",
+      "evidence": [
+        {
+          "id": "E4",
+          "quote": "protoPayload.serviceData.policyDelta.bindingDeltas[1].action=REMOVE | protoPayload.serviceData.policyDelta.bindingDeltas[1].role=roles/bigquery.dataEditor | protoPayload.serviceData.policyDelta.bindingDeltas[1].member=serviceAccount:[EMAIL_4]"
+        },
+        {
+          "id": "E5",
+          "quote": "job.yaml:4: service_account: [EMAIL_4]"
+        },
+        {
+          "id": "E7",
+          "quote": "protoPayload.authenticationInfo.principalEmail=[EMAIL_4] protoPayload.status.code=7 protoPayload.status.message=Access Denied: Table acme-analytics:energy_raw.meter_readings: Permission bigquery.tables.updateData denied on table (or it may not exist)."
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-11-17T06:00:41Z",
+      "evidence_id": "E7"
+    },
+    "first_bad": {
+      "time": "2026-11-17T07:01:35Z",
+      "evidence_id": "E7"
+    },
+    "causal_chain": [
+      {
+        "step": "The project IAM policy removed the loader service account's BigQuery Data Editor role.",
+        "component": "meter-readings-load",
+        "evidence": [
+          {
+            "id": "E4",
+            "quote": "protoPayload.methodName=SetIamPolicy"
+          },
+          {
+            "id": "E4",
+            "quote": "protoPayload.serviceData.policyDelta.bindingDeltas[1].action=REMOVE | protoPayload.serviceData.policyDelta.bindingDeltas[1].role=roles/bigquery.dataEditor | protoPayload.serviceData.policyDelta.bindingDeltas[1].member=serviceAccount:[EMAIL_4]"
+          },
+          {
+            "id": "E5",
+            "quote": "job.yaml:4: service_account: [EMAIL_4]"
+          }
+        ]
+      },
+      {
+        "step": "The loader found landing objects but BigQuery denied its target write permission.",
+        "component": "meter-readings-load",
+        "evidence": [
+          {
+            "id": "E7",
+            "quote": "jsonPayload.message=found 48 objects jsonPayload.bucket=acme-meter-landing"
+          },
+          {
+            "id": "E7",
+            "quote": "protoPayload.authenticationInfo.principalEmail=[EMAIL_4] protoPayload.status.code=7 protoPayload.status.message=Access Denied: Table acme-analytics:energy_raw.meter_readings: Permission bigquery.tables.updateData denied on table (or it may not exist)."
+          },
+          {
+            "id": "E5",
+            "quote": "job.yaml:7: write_disposition: WRITE_APPEND"
+          }
+        ]
+      },
+      {
+        "step": "Three consecutive hourly runs failed without loading rows, and the target freshness monitor fired.",
+        "component": "energy_raw.meter_readings",
+        "evidence": [
+          {
+            "id": "E10",
+            "quote": "meter-readings-load | 2026-11-17T07:00:00Z | 2026-11-17T07:01:36Z | FAILED | 0"
+          },
+          {
+            "id": "E10",
+            "quote": "meter-readings-load | 2026-11-17T09:00:00Z | 2026-11-17T09:01:36Z | FAILED | 0"
+          },
+          {
+            "id": "E8",
+            "quote": "\"symptom\": \"table has not been updated for more than 2 hours\""
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-11-17T03:14:00Z",
+        "event": "Loader image and memory update; later runs succeeded.",
+        "role": "context",
+        "evidence_id": "E4"
+      },
+      {
+        "time": "2026-11-17T05:03:00Z",
+        "event": "Landing bucket lifecycle rule updated; the 06:00 loader run subsequently succeeded.",
+        "role": "context",
+        "evidence_id": "E4"
+      },
+      {
+        "time": "2026-11-17T06:00:41Z",
+        "event": "Last successful load completed with 121,655 rows.",
+        "role": "context",
+        "evidence_id": "E7"
+      },
+      {
+        "time": "2026-11-17T06:37:00Z",
+        "event": "SetIamPolicy removed the loader service account's project-level BigQuery Data Editor role.",
+        "role": "cause",
+        "evidence_id": "E4"
+      },
+      {
+        "time": "2026-11-17T06:52:00Z",
+        "event": "An independent tariff-sync job image update occurred.",
+        "role": "context",
+        "evidence_id": "E4"
+      },
+      {
+        "time": "2026-11-17T07:01:35Z",
+        "event": "First observed BigQuery write denial for the loader service account.",
+        "role": "effect",
+        "evidence_id": "E7"
+      },
+      {
+        "time": "2026-11-17T07:01:36Z",
+        "event": "First failed hourly load completed with zero rows.",
+        "role": "effect",
+        "evidence_id": "E1"
+      },
+      {
+        "time": "2026-11-17T09:01:36Z",
+        "event": "Third consecutive hourly load failed with zero rows.",
+        "role": "effect",
+        "evidence_id": "E1"
+      },
+      {
+        "time": "2026-11-17T09:05:00Z",
+        "event": "Freshness alert fired on the target table.",
+        "role": "effect",
+        "evidence_id": "E8"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "Project IAM removal revoked the loader's BigQuery write access.",
+        "status": "confirmed",
+        "reason": "The audit shows removal of the editor role from the configured service account between the last successful run and the first denial; the denial names that same principal and target write permission.",
+        "evidence_ids": [
+          "E4",
+          "E5",
+          "E7"
+        ]
+      },
+      {
+        "statement": "A recent loader configuration or identity change caused the failures.",
+        "status": "rejected",
+        "reason": "The recorded loader update preceded multiple successful runs, and the failed request uses the service account specified in the job configuration; no later loader update appears in the supplied audit.",
+        "evidence_ids": [
+          "E4",
+          "E5",
+          "E7",
+          "E10"
+        ]
+      },
+      {
+        "statement": "A landing bucket lifecycle change caused the failed loads.",
+        "status": "rejected",
+        "reason": "The load succeeded after the lifecycle change, and failed runs still discovered 48 objects with zero deletions reported; the failures explicitly report BigQuery authorization denial.",
+        "evidence_ids": [
+          "E4",
+          "E7",
+          "E9"
+        ]
+      },
+      {
+        "statement": "The target table was deleted or unavailable instead of an IAM failure.",
+        "status": "open",
+        "reason": "The denial message also allows for a nonexistent table; the supplied bundle has no independent table metadata or table deletion audit beyond the recorded activity.",
+        "evidence_ids": [
+          "E4",
+          "E7"
+        ]
+      },
+      {
+        "statement": "The tariff-sync deployment caused the meter load failures.",
+        "status": "rejected",
+        "reason": "The change names a different job and image, while the meter loader reports a direct BigQuery write authorization denial.",
+        "evidence_ids": [
+          "E4",
+          "E7"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "energy_raw.meter_readings",
+        "impact": "Freshness monitor reported the table had not been updated for over two hours after three zero-row failed loads.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E8",
+            "quote": "\"symptom\": \"table has not been updated for more than 2 hours\""
+          },
+          {
+            "id": "E10",
+            "quote": "meter-readings-load | 2026-11-17T08:00:00Z | 2026-11-17T08:01:36Z | FAILED | 0"
+          },
+          {
+            "id": "E10",
+            "quote": "meter-readings-load | 2026-11-17T09:00:00Z | 2026-11-17T09:01:36Z | FAILED | 0"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "Independent target-table existence and effective IAM policy snapshots are not included; the denial also says the table may not exist.",
+      "Landing object contents and freshness are unavailable; object counts alone do not prove input data quality.",
+      "No lineage graph or downstream consumer observations are included in the bundle.",
+      "The bundle contains no post-alert recovery or later run observations."
+    ],
+    "recommended_fix": "Verify the target exists and restore the loader's required BigQuery write permission with an appropriately scoped grant; validate a new run and carefully replay missed input without duplicate appends."
+  },
+  "confidence": {
+    "score": 0.54,
+    "level": "medium",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.25,
+        "out_of": 0.25,
+        "why": "change, code, data, logs"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0,
+        "out_of": 0.15,
+        "why": "not confirmed by the lineage"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.1,
+        "out_of": 0.15,
+        "why": "3 rejected with evidence, 1 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0,
+        "out_of": 0.2,
+        "why": "skipped: only files were given, so there is nothing to run"
+      },
+      {
+        "factor": "Unavailable sources",
+        "points": -0.06,
+        "out_of": 0,
+        "why": "schema, lineage"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Timing and competing loader deployment",
+        "result": "Six meter runs succeeded through 06:00, including runs after the 03:14 deployment; the next three failed after the 06:37 IAM change."
+      },
+      {
+        "point": "Write-denial mechanism and rival input or tariff causes",
+        "result": "All three failed hours report the same target write denial; lifecycle checks report zero deletions, and tariff-sync succeeded after its own deployment."
+      },
+      {
+        "point": "Target existence and effective permissions",
+        "result": "The supplied files contain no independent table metadata or effective IAM snapshot, and lineage is unavailable. The error also allows a missing table."
+      }
+    ],
+    "strongest_objection": "The denial does not distinguish a missing target table from a permission denial, and the files do not establish effective IAM before and after the removal. A coincident table deletion or another access change cannot be ruled out, though no such event appears in the supplied activity records.",
+    "reason": "No evidence contradicts the proposed cause or establishes a better explanation. The removal of the configured service account's Data Editor role falls between the last success and first failure, and subsequent failures consistently name its target write permission.",
+    "evidence": [
+      {
+        "id": "E12",
+        "quote": "protoPayload.serviceData.policyDelta.bindingDeltas[1].action=REMOVE protoPayload.serviceData.policyDelta.bindingDeltas[1].role=roles/bigquery.dataEditor protoPayload.serviceData.policyDelta.bindingDeltas[1].member=serviceAccount:[EMAIL_4]"
+      },
+      {
+        "id": "E5",
+        "quote": "job.yaml:4: service_account: [EMAIL_4]"
+      },
+      {
+        "id": "E15",
+        "quote": "scheduler_runs.csv: job_name=meter-readings-load | started_at=2026-11-17T06:00:00Z | finished_at=2026-11-17T06:00:41Z | status=SUCCEEDED | rows_loaded=121655"
+      },
+      {
+        "id": "E17",
+        "quote": "meter-readings-load | FAILED | 3 | 2026-11-17T07:00:00Z | 2026-11-17T09:00:00Z | 0"
+      },
+      {
+        "id": "E12",
+        "quote": "protoPayload.status.message=Access Denied: Table acme-analytics:energy_raw.meter_readings: Permission bigquery.tables.updateData denied on table (or it may not exist)."
+      },
+      {
+        "id": "E15",
+        "quote": "scheduler_runs.csv: job_name=tariff-sync | started_at=2026-11-17T07:10:00Z | finished_at=2026-11-17T07:11:00Z | status=SUCCEEDED | rows_loaded=412"
+      },
+      {
+        "id": "E16",
+        "quote": "UNAVAILABLE: lineage is not available for this incident"
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "skipped: only files were given, so there is nothing to run",
+    "comparison": []
+  },
+  "lineage": [],
+  "causal_path": [],
+  "missing_evidence": [
+    "Independent target-table existence and effective IAM policy snapshots are not included; the denial also says the table may not exist.",
+    "Landing object contents and freshness are unavailable; object counts alone do not prove input data quality.",
+    "No lineage graph or downstream consumer observations are included in the bundle.",
+    "The bundle contains no post-alert recovery or later run observations.",
+    "schema was not available",
+    "lineage was not available"
+  ],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-23T16:59:47Z",
+      "tool": "get_job_history",
+      "args": {
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-23T16:59:47Z",
+      "tool": "search_logs",
+      "args": {
+        "order": "newest",
+        "limit": 50
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-23T16:59:48Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-23T16:59:58Z",
+      "tool": "list_changes",
+      "args": {
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-23T16:59:59Z",
+      "tool": "read_file",
+      "args": {
+        "path": "job.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-23T16:59:59Z",
+      "tool": "read_file",
+      "args": {
+        "path": "activity.jsonl"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-23T16:59:59Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "2026-11-17T0[567]",
+        "order": "oldest",
+        "limit": 50
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-23T16:59:59Z",
+      "tool": "read_file",
+      "args": {
+        "path": "alert.json"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-23T17:00:13Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "2026-11-17T0[89].*(found 48 objects|lifecycle check|Access Denied)",
+        "order": "oldest",
+        "limit": 20
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-23T17:00:13Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT job_name, started_at, finished_at, status, rows_loaded FROM scheduler_runs WHERE job_name = 'meter-readings-load' AND started_at >= '2026-11-17T04:00:00Z' ORDER BY started_at"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-23T17:00:13Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "meter_readings|meter-readings-load|dataEditor"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-23T17:00:47Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "(?i)delete|not found|iam|access denied|permission|meter_readings",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-23T17:00:47Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-23T17:00:47Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "(?i)meter_readings|iam|grant|delete|permission|bigquery"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-23T17:00:47Z",
+      "tool": "get_job_history",
+      "args": {
+        "limit": 50
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-23T17:00:50Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "energy_raw.meter_readings"
+      },
+      "kind": "lineage",
+      "ok": false
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-23T17:00:50Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT job_name, status, COUNT(*) AS runs, MIN(started_at) AS first_run, MAX(started_at) AS last_run, SUM(rows_loaded) AS total_rows FROM scheduler_runs GROUP BY job_name, status ORDER BY job_name, status"
+      },
+      "kind": "data",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 10,
+    "input_tokens": 77310,
+    "cached_input_tokens": 56979,
+    "output_tokens": 5258,
+    "reasoning_tokens": 1440,
+    "total_tokens": 82568,
+    "tool_calls": 11,
+    "doubter_tool_calls": 6,
+    "seconds": 74.8,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

@@ -1,0 +1,595 @@
+{
+  "id": "bundle-03",
+  "error": null,
+  "signal": {
+    "component": "daily_revenue",
+    "symptom": "revenue is far above the finance ledger for the last three days",
+    "reported_by": "finance",
+    "id": "bundle-03"
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "sql_or_transformation_error",
+    "severity": "high",
+    "reason": "Finance reports revenue far above its ledger, and daily revenue rises sharply for the last three available days despite successful job runs. The SQL joins orders to parcels before summing order fees, which warrants investigation."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "sql_or_transformation_error",
+    "severity": "high",
+    "title": "Parcel join multiplies order fees in daily revenue",
+    "summary": "A SQL change joined order-level fees to individual parcels, counting each qualifying order fee once per parcel. The last three available revenue rows exceed their order-fee totals by 6,545, 3,617 and 3,748 respectively; the bundle does not include the finance ledger or downstream lineage.",
+    "symptom_component": "daily_revenue",
+    "root_cause": {
+      "statement": "Commit 5be1f0c9a7 joined orders to qualifying parcels before summing order fees, multiplying fees for orders with multiple qualifying parcels.",
+      "component": "daily_revenue",
+      "change_ref": "5be1f0c9a7",
+      "evidence": [
+        {
+          "id": "E10",
+          "quote": "+JOIN parcels p ON p.order_ref = o.order_ref"
+        },
+        {
+          "id": "E10",
+          "quote": "+WHERE p.weight_kg > 0"
+        },
+        {
+          "id": "E10",
+          "quote": " SELECT o.day, SUM(o.fee) AS revenue"
+        },
+        {
+          "id": "E13",
+          "quote": "2026-09-19 | 7151 | 156 | 3 | 468"
+        },
+        {
+          "id": "E9",
+          "quote": "2026-09-19 | 30 | 30 | 6778 | 6778 | 13323 | 14 | 0 | 13323"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-09-19T06:00:00Z",
+      "evidence_id": "E1"
+    },
+    "first_bad": {
+      "time": "2026-09-20T06:00:00Z",
+      "evidence_id": "E1"
+    },
+    "causal_chain": [
+      {
+        "step": "Orders have unique references, stable daily counts and an order-level total of 6,778 on the first affected day; every order that day has a qualifying parcel.",
+        "component": "orders",
+        "evidence": [
+          {
+            "id": "E9",
+            "quote": "2026-09-19 | 30 | 30 | 6778 | 6778 | 13323 | 14 | 0 | 13323"
+          },
+          {
+            "id": "E9",
+            "quote": "day | order_rows | distinct_orders | order_fee_total | qualifying_order_total | joined_total | multi_parcel_orders | no_positive_parcel_orders | revenue"
+          }
+        ]
+      },
+      {
+        "step": "The SQL change joins each order to every positive-weight parcel before summing the order fee; one example triples a fee of 156 to 468.",
+        "component": "daily_revenue",
+        "evidence": [
+          {
+            "id": "E10",
+            "quote": "+JOIN parcels p ON p.order_ref = o.order_ref"
+          },
+          {
+            "id": "E10",
+            "quote": "+WHERE p.weight_kg > 0"
+          },
+          {
+            "id": "E13",
+            "quote": "2026-09-19 | 7151 | 156 | 3 | 468"
+          },
+          {
+            "id": "E13",
+            "quote": "day | order_ref | order_fee | qualifying_parcels | fee_after_join"
+          }
+        ]
+      },
+      {
+        "step": "The resulting joined totals exactly equal the three inflated stored revenue rows rather than the order-level fee totals.",
+        "component": "daily_revenue",
+        "evidence": [
+          {
+            "id": "E9",
+            "quote": "2026-09-19 | 30 | 30 | 6778 | 6778 | 13323 | 14 | 0 | 13323"
+          },
+          {
+            "id": "E9",
+            "quote": "2026-09-20 | 30 | 30 | 6104 | 6104 | 9721 | 14 | 0 | 9721"
+          },
+          {
+            "id": "E9",
+            "quote": "2026-09-21 | 30 | 30 | 6700 | 6700 | 10448 | 13 | 0 | 10448"
+          },
+          {
+            "id": "E9",
+            "quote": "day | order_rows | distinct_orders | order_fee_total | qualifying_order_total | joined_total | multi_parcel_orders | no_positive_parcel_orders | revenue"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-09-19T06:00:00Z",
+        "event": "Last presumed healthy daily run; the preceding day’s stored revenue matches the order total.",
+        "role": "context",
+        "evidence_id": "E1"
+      },
+      {
+        "time": "2026-09-19T08:00:00Z",
+        "event": "Unrelated worker memory increase.",
+        "role": "context",
+        "evidence_id": "E11"
+      },
+      {
+        "time": "2026-09-20T03:00:00Z",
+        "event": "Commit 5be1f0c9a7 adds the parcel join and positive-weight filter.",
+        "role": "cause",
+        "evidence_id": "E10"
+      },
+      {
+        "time": "2026-09-20T06:00:00Z",
+        "event": "First presumed affected daily run succeeds with the new image; the first inflated data day is September 19.",
+        "role": "effect",
+        "evidence_id": "E1"
+      },
+      {
+        "time": "2026-09-22T06:00:00Z",
+        "event": "The latest available run also reports success.",
+        "role": "effect",
+        "evidence_id": "E1"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "The new parcel join multiplies order-level fees.",
+        "status": "confirmed",
+        "reason": "The change introduces the join, individual fees multiply by qualifying parcel count, and joined totals reproduce every affected stored row.",
+        "evidence_ids": [
+          "E10",
+          "E13",
+          "E9"
+        ]
+      },
+      {
+        "statement": "Changed order volumes, duplicate order references or higher fees alone explain the spike.",
+        "status": "rejected",
+        "reason": "Each day has 30 distinct order references, and stored affected-day totals exceed their order-level sums while matching the joined sums.",
+        "evidence_ids": [
+          "E9"
+        ]
+      },
+      {
+        "statement": "The discrepancy is an intended accounting result rather than a platform defect.",
+        "status": "rejected",
+        "reason": "The stated change intent is to skip orders without a weighed parcel, but qualifying multi-parcel orders have their order fee counted multiple times. The finance ledger is not included for independent reconciliation.",
+        "evidence_ids": [
+          "E10",
+          "E13",
+          "E8"
+        ]
+      },
+      {
+        "statement": "The worker memory increase caused the discrepancy.",
+        "status": "rejected",
+        "reason": "Its diff only raises memory, whereas the later SQL join directly reproduces the affected totals.",
+        "evidence_ids": [
+          "E11",
+          "E10",
+          "E9"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "daily_revenue",
+        "impact": "The September 19, 20 and 21 rows exceed the corresponding order-fee totals by 6,545, 3,617 and 3,748; later downstream consumers are not documented in the bundle.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E15",
+            "quote": "2026-09-19 | 13323 | 6778 | 6545"
+          },
+          {
+            "id": "E15",
+            "quote": "2026-09-20 | 9721 | 6104 | 3617"
+          },
+          {
+            "id": "E15",
+            "quote": "2026-09-21 | 10448 | 6700 | 3748"
+          },
+          {
+            "id": "E15",
+            "quote": "day | stored_revenue | order_total | overstatement"
+          },
+          {
+            "id": "E8",
+            "quote": "warehouse/parcels.csv (6719 bytes): data"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "The finance ledger and its reconciliation definitions are not included, so the exact ledger discrepancy cannot be independently verified.",
+      "The snapshot does not explicitly map run timestamps to output days; last-good and first-bad runs assume the daily job processes the preceding day.",
+      "Lineage and downstream consumer data are unavailable, so downstream impact beyond the stored dataset cannot be verified.",
+      "The bundle ends with September runs and does not establish the live state at the supplied December current time."
+    ],
+    "recommended_fix": "Change the parcel condition to an EXISTS filter or join to distinct qualifying order references so each qualifying order fee is summed once. Validate against order-level totals and finance definitions, then recompute affected dates after review."
+  },
+  "confidence": {
+    "score": 0.43,
+    "level": "low",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.12,
+        "out_of": 0.25,
+        "why": "change, data"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0,
+        "out_of": 0.15,
+        "why": "not confirmed by the lineage"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "3 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0,
+        "out_of": 0.2,
+        "why": "skipped: only files were given, so there is nothing to run"
+      },
+      {
+        "factor": "Unavailable sources",
+        "points": -0.09,
+        "out_of": 0,
+        "why": "logs, schema, lineage"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Mechanism and competing explanations",
+        "result": "Independently calculated the excess from qualifying multi-parcel orders; it exactly matches the three stored discrepancies, with no excluded orders. Parcel references are unique, so duplicate parcel IDs do not explain the multiplication."
+      },
+      {
+        "point": "Timing and historical counterfactual",
+        "result": "All five earlier stored rows match order totals rather than joined totals, even though the same calculation predicts substantial join multiplication on those days. The first three inflated rows align with the three runs using the newer image after the SQL change."
+      },
+      {
+        "point": "Intended behavior",
+        "result": "The change description says to skip orders without a weighed parcel, not to count the fee once per qualifying parcel."
+      }
+    ],
+    "strongest_objection": "The finance ledger and reconciliation rules are unavailable, and the snapshot does not explicitly map image contents or run timestamps to output dates; exact ledger impact and deployment attribution cannot be independently established.",
+    "reason": "The independent per-order calculation reproduces each affected row exactly, while earlier rows match the unjoined totals. The code change provides a direct mechanism consistent with the intended filter and observed timing; no better explanation was found.",
+    "evidence": [
+      {
+        "id": "E19",
+        "quote": "2026-09-19 | 30 | 0 | 6545 | 0 | 6778 | 13323"
+      },
+      {
+        "id": "E19",
+        "quote": "2026-09-20 | 30 | 0 | 3617 | 0 | 6104 | 9721"
+      },
+      {
+        "id": "E19",
+        "quote": "2026-09-21 | 30 | 0 | 3748 | 0 | 6700 | 10448"
+      },
+      {
+        "id": "E21",
+        "quote": "418 | 418 | 240 | 418"
+      },
+      {
+        "id": "E22",
+        "quote": "2026-09-18 | 6832 | 6832 | 12454 | 0 | -5622"
+      },
+      {
+        "id": "E22",
+        "quote": "2026-09-19 | 13323 | 6778 | 13323 | 6545 | 0"
+      },
+      {
+        "id": "E6",
+        "quote": "git_log.txt:5:     Skip orders without a weighed parcel"
+      },
+      {
+        "id": "E6",
+        "quote": "git_log.txt:14: +JOIN parcels p ON p.order_ref = o.order_ref"
+      },
+      {
+        "id": "E16",
+        "quote": "task_instances.jsonl: task_id=daily_revenue | start_time=2026-09-20T06:00:00Z | state=success | rows_written=1 | image=reports:2.4.0"
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "skipped: only files were given, so there is nothing to run",
+    "comparison": []
+  },
+  "lineage": [],
+  "causal_path": [],
+  "missing_evidence": [
+    "The finance ledger and its reconciliation definitions are not included, so the exact ledger discrepancy cannot be independently verified.",
+    "The snapshot does not explicitly map run timestamps to output days; last-good and first-bad runs assume the daily job processes the preceding day.",
+    "Lineage and downstream consumer data are unavailable, so downstream impact beyond the stored dataset cannot be verified.",
+    "The bundle ends with September runs and does not establish the live state at the supplied December current time.",
+    "logs was not available",
+    "schema was not available",
+    "lineage was not available"
+  ],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-23T16:59:47Z",
+      "tool": "get_job_history",
+      "args": {
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-23T16:59:47Z",
+      "tool": "read_file",
+      "args": {
+        "path": "signal.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-23T16:59:48Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT * FROM warehouse_daily_revenue ORDER BY 1"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-23T16:59:48Z",
+      "tool": "read_file",
+      "args": {
+        "path": "sql/daily_revenue.sql"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-23T16:59:57Z",
+      "tool": "list_changes",
+      "args": {
+        "limit": 30
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-23T16:59:57Z",
+      "tool": "read_file",
+      "args": {
+        "path": "git_log.txt"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-23T16:59:57Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT 'orders' AS tbl, * FROM pragma_table_info('warehouse_orders') UNION ALL SELECT 'parcels', * FROM pragma_table_info('warehouse_parcels') UNION ALL SELECT 'daily_revenue', * FROM pragma_table_info('warehouse_daily_revenue')"
+      },
+      "kind": "data",
+      "ok": false
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-23T16:59:57Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-23T17:00:04Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "WITH parcel_counts AS (SELECT order_ref, COUNT(*) AS parcels, SUM(CASE WHEN weight_kg > 0 THEN 1 ELSE 0 END) AS positive_parcels FROM warehouse_parcels GROUP BY order_ref), by_day AS (SELECT o.day, COUNT(*) AS order_rows, COUNT(DISTINCT o.order_ref) AS distinct_orders, SUM(o.fee) AS order_fee_total, SUM(CASE WHEN COALESCE(p.positive_parcels,0)>0 THEN o.fee ELSE 0 END) AS qualifying_order_total, SUM(o.fee * COALESCE(p.positive_parcels,0)) AS joined_total, SUM(CASE WHEN p.positive_parcels > 1 THEN 1 ELSE 0 END) AS multi_parcel_orders, SUM(CASE WHEN COALESCE(p.positive_parcels,0)=0 THEN 1 ELSE 0 END) AS no_positive_parcel_orders FROM warehouse_orders o LEFT JOIN parcel_counts p ON o.order_ref=p.order_ref GROUP BY o.day) SELECT b.*, r.revenue FROM by_day b LEFT JOIN warehouse_daily_revenue r ON b.day=r.day ORDER BY b.day"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-23T17:00:04Z",
+      "tool": "show_change",
+      "args": {
+        "change": "5be1f0c9a7"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-23T17:00:04Z",
+      "tool": "show_change",
+      "args": {
+        "change": "91d27ab340"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-23T17:00:04Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT o.day, COUNT(*) AS joined_rows, SUM(o.fee) AS joined_revenue FROM warehouse_orders o JOIN warehouse_parcels p ON p.order_ref=o.order_ref WHERE p.weight_kg>0 GROUP BY o.day ORDER BY o.day"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-23T17:00:11Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT o.day, o.order_ref, o.fee AS order_fee, COUNT(*) AS qualifying_parcels, SUM(o.fee) AS fee_after_join FROM warehouse_orders o JOIN warehouse_parcels p ON p.order_ref=o.order_ref AND p.weight_kg>0 WHERE o.day='2026-09-19' GROUP BY o.day,o.order_ref,o.fee HAVING COUNT(*)>1 ORDER BY COUNT(*) DESC, o.order_ref LIMIT 5"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-23T17:00:11Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT COUNT(*) AS parcel_rows, SUM(CASE WHEN p.weight_kg > 0 THEN 1 ELSE 0 END) AS positive_weight_rows, SUM(CASE WHEN o.order_ref IS NULL THEN 1 ELSE 0 END) AS unmatched_order_rows FROM warehouse_parcels p LEFT JOIN warehouse_orders o ON o.order_ref=p.order_ref"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-23T17:00:11Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT r.day, r.revenue AS stored_revenue, SUM(o.fee) AS order_total, r.revenue-SUM(o.fee) AS overstatement FROM warehouse_daily_revenue r JOIN warehouse_orders o ON o.day=r.day GROUP BY r.day,r.revenue ORDER BY r.day"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-23T17:00:44Z",
+      "tool": "get_job_history",
+      "args": {
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-23T17:00:44Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "daily_revenue"
+      },
+      "kind": "lineage",
+      "ok": false
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-23T17:00:49Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-23T17:00:49Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "WITH per_order AS (SELECT o.day, o.order_ref, o.fee, COUNT(CASE WHEN p.weight_kg > 0 THEN 1 END) AS n FROM warehouse_orders o LEFT JOIN warehouse_parcels p ON p.order_ref=o.order_ref GROUP BY o.day,o.order_ref,o.fee) SELECT day, COUNT(*) AS orders, SUM(CASE WHEN n=0 THEN 1 ELSE 0 END) AS no_qualifying_parcel, SUM(CASE WHEN n>1 THEN fee*(n-1) ELSE 0 END) AS excess_from_multiple, SUM(CASE WHEN n=0 THEN fee ELSE 0 END) AS lost_from_unqualified, SUM(fee) AS order_fees, SUM(fee*n) AS predicted_joined_revenue FROM per_order GROUP BY day ORDER BY day"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-23T17:00:49Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT day, COUNT(*) AS rows, MIN(fee) AS min_fee, MAX(fee) AS max_fee, SUM(CASE WHEN fee <= 0 THEN 1 ELSE 0 END) AS nonpositive_fees FROM warehouse_orders GROUP BY day ORDER BY day"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-23T17:00:53Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT COUNT(*) AS parcel_rows, COUNT(DISTINCT parcel_ref) AS distinct_parcel_refs, COUNT(DISTINCT order_ref) AS represented_orders, SUM(CASE WHEN weight_kg > 0 THEN 1 ELSE 0 END) AS positive_parcels FROM warehouse_parcels"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-23T17:00:53Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "WITH expected AS (SELECT o.day, SUM(o.fee) AS order_total, SUM(o.fee * (SELECT COUNT(*) FROM warehouse_parcels p WHERE p.order_ref=o.order_ref AND p.weight_kg>0)) AS joined_total FROM warehouse_orders o GROUP BY o.day) SELECT r.day, r.revenue, e.order_total, e.joined_total, r.revenue-e.order_total AS excess, r.revenue-e.joined_total AS joined_residual FROM warehouse_daily_revenue r JOIN expected e ON e.day=r.day ORDER BY r.day"
+      },
+      "kind": "data",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 12,
+    "input_tokens": 60082,
+    "cached_input_tokens": 48199,
+    "output_tokens": 5612,
+    "reasoning_tokens": 1035,
+    "total_tokens": 65694,
+    "tool_calls": 15,
+    "doubter_tool_calls": 7,
+    "seconds": 76.4,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

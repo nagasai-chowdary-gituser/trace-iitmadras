@@ -1,0 +1,812 @@
+{
+  "id": "payments-20261224-113447",
+  "error": null,
+  "signal": {
+    "id": "payments-20261224-113447",
+    "detected_at": "2026-12-24T11:34:47Z",
+    "detected_by": "watcher",
+    "source": "log_error",
+    "entity": "payments",
+    "symptom": "error in the log",
+    "observed": "2026-12-24T11:34:46Z ERROR payments run=506 'amout'",
+    "also_seen": [
+      {
+        "source": "job_status",
+        "entity": "payments",
+        "symptom": "job run did not succeed",
+        "observed": "status failed at 2026-12-24T11:34:46Z"
+      }
+    ]
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "framework_or_application_code_defect",
+    "severity": "high",
+    "reason": "Payments run 506 failed with error 'amout' and produced zero outputs from 42 inputs, after successful runs; the exact cause and impact remain to be verified."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "framework_or_application_code_defect",
+    "severity": "high",
+    "title": "Payments mapping typo prevents orders from being charged",
+    "summary": "Payments run 506 failed on a misspelled order field after the payment mapping was changed; all 42 orders from the upstream run remain unpaid. The following shipments run dispatched no parcels, while the dashboard continued to publish snapshots.",
+    "symptom_component": "payments",
+    "root_cause": {
+      "statement": "Commit 070f072 changed the payment mapping to read nonexistent order key 'amout' instead of 'amount', causing payment processing to fail.",
+      "component": "payments",
+      "change_ref": "070f072",
+      "evidence": [
+        {
+          "id": "E5",
+          "quote": "-    amount = order.get(\"amount\")"
+        },
+        {
+          "id": "E5",
+          "quote": "+    amount = order[\"amout\"]"
+        },
+        {
+          "id": "E7",
+          "quote": "region text not null, amount numeric(12,2) not null, currency text not null"
+        },
+        {
+          "id": "E10",
+          "quote": "505 | 42 | 42 | 42"
+        },
+        {
+          "id": "E2",
+          "quote": "506 | payments | 2026-12-24T11:34:46Z | 2026-12-24T11:34:46Z | failed | 42 | 0 | 'amout' | 070f072"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-24T11:34:32Z",
+      "evidence_id": "E2"
+    },
+    "first_bad": {
+      "time": "2026-12-24T11:34:46Z",
+      "evidence_id": "E2"
+    },
+    "causal_chain": [
+      {
+        "step": "The orders job created 42 orders with populated amount and currency fields.",
+        "component": "public.orders",
+        "evidence": [
+          {
+            "id": "E8",
+            "quote": "505 | orders | 2026-12-24T11:34:45Z | 2026-12-24T11:34:45Z | success | 0 | 42 | NULL | 070f072"
+          },
+          {
+            "id": "E10",
+            "quote": "505 | 42 | 42 | 42"
+          }
+        ]
+      },
+      {
+        "step": "The new payment mapping looks up the misspelled key rather than the existing amount column in dictionary rows.",
+        "component": "payments",
+        "evidence": [
+          {
+            "id": "E5",
+            "quote": "+    amount = order[\"amout\"]"
+          },
+          {
+            "id": "E7",
+            "quote": "region text not null, amount numeric(12,2) not null, currency text not null"
+          },
+          {
+            "id": "E12",
+            "quote": "password=os.environ[\"DB_SERVICE_PASSWORD\"], row_factory=dict_row, autocommit=True)"
+          }
+        ]
+      },
+      {
+        "step": "Batch mapping precedes the provider charge and insert, so run 506 failed with no payment output.",
+        "component": "payments",
+        "evidence": [
+          {
+            "id": "E6",
+            "quote": "batch = [to_payment(o) for o in orders[start:start + size]]"
+          },
+          {
+            "id": "E6",
+            "quote": "charge(batch, config)"
+          },
+          {
+            "id": "E1",
+            "quote": "2026-12-24T11:34:46Z INFO payments run=506 finished status=failed rows_in=42 rows_out=0"
+          }
+        ]
+      },
+      {
+        "step": "The 42 orders from run 505 had no matching recorded payments.",
+        "component": "public.payments",
+        "evidence": [
+          {
+            "id": "E18",
+            "quote": "505 | 42 | 0 | 42"
+          }
+        ]
+      },
+      {
+        "step": "The next shipments run had no payment inputs and dispatched no parcels.",
+        "component": "shipments",
+        "evidence": [
+          {
+            "id": "E19",
+            "quote": "\"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \""
+          },
+          {
+            "id": "E13",
+            "quote": "507 | shipments | 2026-12-24T11:34:46Z | 2026-12-24T11:34:46Z | success | 0 | 0 | NULL | 070f072"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-24T11:34:30Z",
+        "event": "Orders run 501 successfully produced 37 orders.",
+        "role": "context",
+        "evidence_id": "E8"
+      },
+      {
+        "time": "2026-12-24T11:34:32Z",
+        "event": "Payments run 502 completed successfully with 37 outputs on version ab5a7ca.",
+        "role": "context",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-24T11:34:33Z",
+        "event": "Commit 070f072 changed the payment mapping.",
+        "role": "cause",
+        "evidence_id": "E4"
+      },
+      {
+        "time": "2026-12-24T11:34:45Z",
+        "event": "Orders run 505 successfully produced 42 orders.",
+        "role": "effect",
+        "evidence_id": "E8"
+      },
+      {
+        "time": "2026-12-24T11:34:46Z",
+        "event": "Payments run 506 failed with 'amout' and zero outputs.",
+        "role": "effect",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-24T11:34:46Z",
+        "event": "Shipments run 507 succeeded but processed no payments.",
+        "role": "effect",
+        "evidence_id": "E13"
+      },
+      {
+        "time": "2026-12-24T11:34:46Z",
+        "event": "The dashboard still published a snapshot for four regions.",
+        "role": "effect",
+        "evidence_id": "E17"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "The payment mapping change introduced the incorrect key.",
+        "status": "confirmed",
+        "reason": "The deployed bad version changed amount to amout, the input schema has amount, and the logged error matches the new key.",
+        "evidence_ids": [
+          "E2",
+          "E5",
+          "E7"
+        ]
+      },
+      {
+        "statement": "Malformed or changed incoming orders or a provider response caused the error.",
+        "status": "rejected",
+        "reason": "All 42 upstream orders have non-null amounts and currencies; the schema exposes amount, and mapping occurs before the provider call.",
+        "evidence_ids": [
+          "E7",
+          "E10",
+          "E6"
+        ]
+      },
+      {
+        "statement": "A separate configuration or database change caused this failure.",
+        "status": "rejected",
+        "reason": "The recent change listing shows only the mapping commit and no database statements, the DDL audit is empty, and the code change directly explains the error.",
+        "evidence_ids": [
+          "E4",
+          "E11",
+          "E5",
+          "E2"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "public.payments",
+        "impact": "All 42 orders from run 505 have no matching recorded payment.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E18",
+            "quote": "505 | 42 | 0 | 42"
+          }
+        ]
+      },
+      {
+        "component": "shipments",
+        "impact": "The next run processed zero payments and dispatched zero parcels.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E13",
+            "quote": "507 | shipments | 2026-12-24T11:34:46Z | 2026-12-24T11:34:46Z | success | 0 | 0 | NULL | 070f072"
+          },
+          {
+            "id": "E17",
+            "quote": "2026-12-24T11:34:46Z INFO shipments run=507 dispatched 0 parcels by surface carrier"
+          }
+        ]
+      },
+      {
+        "component": "delivery_dashboard",
+        "impact": "The snapshot will not include shipments for orders that cannot yet be paid and dispatched, although snapshot publication succeeded.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E20",
+            "quote": "\"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+          },
+          {
+            "id": "E17",
+            "quote": "2026-12-24T11:34:46Z INFO delivery_dashboard run=508 published snapshot for 4 regions, 775 parcels"
+          },
+          {
+            "id": "E18",
+            "quote": "505 | 42 | 0 | 42"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [],
+    "recommended_fix": "Restore the amount lookup or roll back commit 070f072, add a mapping regression test using an order row, and verify payment and shipment catch-up after recovery."
+  },
+  "confidence": {
+    "score": 0.95,
+    "level": "high",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.25,
+        "out_of": 0.25,
+        "why": "change, code, data, job_history, logs, schema"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "same component"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "2 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0.2,
+        "out_of": 0.2,
+        "why": "confirmed"
+      },
+      {
+        "factor": "Upper limit",
+        "points": 0,
+        "out_of": 0,
+        "why": "never above 95%, because evidence is not certainty"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Mechanism and rival provider failure",
+        "result": "The changed mapper reads the nonexistent misspelled key while orders are created with amount. Mapping occurs before the provider call, making a provider response an unlikely explanation for this error."
+      },
+      {
+        "point": "Timing and recurrence",
+        "result": "The last healthy payment run used the earlier version; five subsequent runs on the changed version failed with the same error and no outputs."
+      },
+      {
+        "point": "Impact and alternative downstream explanation",
+        "result": "The order-to-payment join shows 42 unpaid orders from run 505 and a growing backlog of 187 across runs 505–521. Subsequent shipment runs processed zero payments."
+      }
+    ],
+    "strongest_objection": "The database establishes absence of recorded payments, not independent proof from the provider that no external charges occurred. The application code does, however, place the failing mapping before its charge call.",
+    "reason": "The exact error, deployed change, order-field name, execution order, failure timing, and independently checked backlog all support the stated root cause; no better explanation emerged.",
+    "evidence": [
+      {
+        "id": "E5",
+        "quote": "+    amount = order[\"amout\"]"
+      },
+      {
+        "id": "E16",
+        "quote": "jobs/orders.py:24:         \"amount\": round(random.uniform(200, 5000), 2),"
+      },
+      {
+        "id": "E6",
+        "quote": "jobs/payments.py:43:             batch = [to_payment(o) for o in orders[start:start + size]]"
+      },
+      {
+        "id": "E6",
+        "quote": "jobs/payments.py:44:             charge(batch, config)"
+      },
+      {
+        "id": "E23",
+        "quote": "522 | payments | 2026-12-24T11:35:46Z | 2026-12-24T11:35:46Z | failed | 187 | 0 | 'amout' | 070f072"
+      },
+      {
+        "id": "E28",
+        "quote": "505 | 42 | 0 | 42"
+      },
+      {
+        "id": "E29",
+        "quote": "523 | shipments | 2026-12-24T11:35:46Z | 2026-12-24T11:35:46Z | success | 0 | 0 | NULL | 070f072"
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "confirmed",
+    "comparison": [
+      {
+        "what": "orders: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "orders: rows per run",
+        "with_change": 37,
+        "without_change": 39
+      },
+      {
+        "what": "payments: failed runs",
+        "with_change": "2 of 2 ('amout')",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "shipments: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "shipments: rows per run",
+        "with_change": 0,
+        "without_change": 39
+      }
+    ],
+    "evidence_id": "E31"
+  },
+  "lineage": [
+    [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    [
+      "orders",
+      "public.orders"
+    ],
+    [
+      "payment_provider_api",
+      "payments"
+    ],
+    [
+      "payments",
+      "public.payments"
+    ],
+    [
+      "public.orders",
+      "payments"
+    ],
+    [
+      "public.payments",
+      "shipments"
+    ],
+    [
+      "public.shipments",
+      "delivery_dashboard"
+    ],
+    [
+      "shipments",
+      "public.shipments"
+    ]
+  ],
+  "causal_path": [
+    "payments",
+    "public.payments",
+    "shipments"
+  ],
+  "missing_evidence": [],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-24T11:34:50Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "payments|amout",
+        "since": "2026-12-24T10:00:00Z",
+        "until": "2026-12-24T11:35:00Z",
+        "order": "newest",
+        "limit": 80
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-24T11:34:50Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-24T11:34:50Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "payments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-24T11:35:02Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-24T11:25:00Z",
+        "limit": 60
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-24T11:35:02Z",
+      "tool": "show_change",
+      "args": {
+        "change": "070f072"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-24T11:35:02Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/payments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-24T11:35:02Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-24T11:35:02Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "orders",
+        "since": "2026-12-24T11:32:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-24T11:35:02Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "order|provider|payment",
+        "since": "2026-12-24T11:34:15Z",
+        "until": "2026-12-24T11:35:00Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-24T11:35:09Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT run_id, COUNT(*) AS orders, COUNT(amount) AS nonnull_amounts, COUNT(currency) AS nonnull_currencies FROM public.orders WHERE run_id IN (501,505) GROUP BY run_id ORDER BY run_id"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-24T11:35:09Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT at, db_user, command, statement FROM ops.ddl_audit WHERE at >= '2026-12-24T11:25:00Z' ORDER BY at DESC"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-24T11:35:09Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-24T11:35:09Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-24T11:33:00Z",
+        "limit": 15
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-24T11:35:09Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "delivery_dashboard",
+        "since": "2026-12-24T11:33:00Z",
+        "limit": 15
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-24T11:35:09Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "public.orders"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-24T11:35:09Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/orders.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-24T11:35:09Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "shipments|delivery_dashboard|provider",
+        "since": "2026-12-24T11:34:00Z",
+        "order": "oldest",
+        "limit": 80
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-24T11:35:15Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT o.run_id, COUNT(*) AS orders, COUNT(p.order_id) AS paid, COUNT(*) FILTER (WHERE p.order_id IS NULL) AS unpaid FROM public.orders o LEFT JOIN public.payments p ON p.order_id = o.order_id WHERE o.run_id IN (501,505) GROUP BY o.run_id ORDER BY o.run_id"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-24T11:35:15Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-24T11:35:15Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/delivery_dashboard.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-24T11:35:15Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "payment_provider_api"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-24T11:35:15Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-24T11:33:00Z",
+        "limit": 100
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E23",
+      "at": "2026-12-24T11:35:47Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "since": "2026-12-24T11:34:30Z",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E24",
+      "at": "2026-12-24T11:35:47Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "amout|to_payment|provider_url|payments:"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E25",
+      "at": "2026-12-24T11:35:47Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-24T11:34:30Z",
+        "limit": 40
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E26",
+      "at": "2026-12-24T11:35:47Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "amout|payment provider|payments run=",
+        "since": "2026-12-24T11:34:30Z",
+        "order": "oldest",
+        "limit": 80
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E27",
+      "at": "2026-12-24T11:35:47Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E28",
+      "at": "2026-12-24T11:35:52Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT o.run_id, count(*) AS orders, count(p.order_id) AS recorded_payments, count(*) FILTER (WHERE p.order_id IS NULL) AS unpaid FROM public.orders o LEFT JOIN public.payments p ON p.order_id = o.order_id WHERE o.run_id >= 501 GROUP BY o.run_id ORDER BY o.run_id"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E29",
+      "at": "2026-12-24T11:35:52Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-24T11:34:30Z",
+        "limit": 15
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E30",
+      "at": "2026-12-24T11:35:52Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "provider|charge|payment",
+        "level": "ERROR",
+        "since": "2026-12-24T11:30:00Z",
+        "order": "oldest",
+        "limit": 50
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E31",
+      "at": "2026-12-24T11:36:14Z",
+      "tool": "replay",
+      "args": {
+        "undo": "070f072"
+      },
+      "kind": "replay",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "openai/gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 11,
+    "input_tokens": 105335,
+    "cached_input_tokens": 78618,
+    "output_tokens": 4780,
+    "reasoning_tokens": 652,
+    "total_tokens": 110115,
+    "tool_calls": 22,
+    "doubter_tool_calls": 8,
+    "seconds": 86.9,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

@@ -1,0 +1,859 @@
+{
+  "id": "shipments-20261223-170951",
+  "error": null,
+  "signal": {
+    "id": "shipments-20261223-170951",
+    "detected_at": "2026-12-23T17:09:51Z",
+    "detected_by": "watcher",
+    "source": "row_count",
+    "entity": "shipments",
+    "symptom": "unusually low rows_out",
+    "observed": "last 2 runs: [11, 9]",
+    "usual": "about 40",
+    "also_seen": [
+      {
+        "source": "row_count",
+        "entity": "payments",
+        "symptom": "unusually low rows_out",
+        "observed": "last 2 runs: [11, 9]",
+        "usual": "about 40"
+      },
+      {
+        "source": "row_count",
+        "entity": "orders",
+        "symptom": "unusually low rows_out",
+        "observed": "last 2 runs: [11, 9]",
+        "usual": "about 40"
+      }
+    ]
+  },
+  "triage": {
+    "assessment": "likely_false_alarm",
+    "domain": "other",
+    "severity": "none",
+    "reason": "An approved three-region holiday was added before the drop; orders scales to one of four regions and downstream jobs successfully process the reduced output (E9, E11, E1)."
+  },
+  "diagnosis": {
+    "verdict": "false_alarm",
+    "domain": "other",
+    "severity": "none",
+    "title": "Approved regional holiday reduced shipment volume",
+    "summary": "An approved holiday closed three of four regions, so orders deliberately scaled down and payments and shipments processed the smaller volume. The low counts are expected; the runs succeeded and the dashboard continued publishing.",
+    "symptom_component": "shipments",
+    "root_cause": {
+      "statement": "An approved regional holiday closed three regions, causing orders to scale output to one open region and downstream shipment counts to fall.",
+      "component": "orders",
+      "change_ref": "358bec7",
+      "evidence": [
+        {
+          "id": "E9",
+          "quote": "commit 358bec7"
+        },
+        {
+          "id": "E9",
+          "quote": "+    regions: [north, south, east]"
+        },
+        {
+          "id": "E9",
+          "quote": "+    reason: Regional holiday, approved by regional operations"
+        },
+        {
+          "id": "E11",
+          "quote": "    count = round(random.randint(config[\"min_per_run\"], config[\"max_per_run\"]) * len(regions) / len(REGIONS))"
+        },
+        {
+          "id": "E2",
+          "quote": "orders.log:14: 2026-12-23T17:09:34Z INFO orders run=497 created 9 orders from 1 open regions"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-23T17:09:22Z",
+      "evidence_id": "E1"
+    },
+    "first_bad": {
+      "time": "2026-12-23T17:09:35Z",
+      "evidence_id": "E1"
+    },
+    "causal_chain": [
+      {
+        "step": "The calendar added an approved holiday for north, south and east on December 23–24.",
+        "component": "orders",
+        "evidence": [
+          {
+            "id": "E9",
+            "quote": "+  - from: 2026-12-23"
+          },
+          {
+            "id": "E9",
+            "quote": "+    until: 2026-12-24"
+          },
+          {
+            "id": "E9",
+            "quote": "+    regions: [north, south, east]"
+          },
+          {
+            "id": "E9",
+            "quote": "+    reason: Regional holiday, approved by regional operations"
+          }
+        ]
+      },
+      {
+        "step": "Orders excludes closed regions and scales its generated count by the fraction remaining open; the first low run generated nine from one region.",
+        "component": "orders",
+        "evidence": [
+          {
+            "id": "E11",
+            "quote": "    closed = {r for c in load_calendar()[\"closures\"] if c[\"from\"] <= today <= c[\"until\"] for r in c[\"regions\"]}"
+          },
+          {
+            "id": "E11",
+            "quote": "    count = round(random.randint(config[\"min_per_run\"], config[\"max_per_run\"]) * len(regions) / len(REGIONS))"
+          },
+          {
+            "id": "E2",
+            "quote": "orders.log:14: 2026-12-23T17:09:34Z INFO orders run=497 created 9 orders from 1 open regions"
+          }
+        ]
+      },
+      {
+        "step": "Payments captured the reduced orders and shipments dispatched the corresponding payments without dropping rows.",
+        "component": "shipments",
+        "evidence": [
+          {
+            "id": "E3",
+            "quote": "public.orders -> payments"
+          },
+          {
+            "id": "E3",
+            "quote": "public.payments -> shipments"
+          },
+          {
+            "id": "E2",
+            "quote": "payments.log:15: 2026-12-23T17:09:35Z INFO payments run=498 finished status=success rows_in=9 rows_out=9"
+          },
+          {
+            "id": "E2",
+            "quote": "shipments.log:15: 2026-12-23T17:09:35Z INFO shipments run=499 finished status=success rows_in=9 rows_out=9"
+          },
+          {
+            "id": "E25",
+            "quote": "2026-12-23T17:09:50Z | west | dispatched | 11"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-23T17:09:19Z",
+        "event": "The last normal orders run created 42 orders from four open regions.",
+        "role": "context",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-23T17:09:22Z",
+        "event": "The last normal shipments run dispatched 42 parcels.",
+        "role": "context",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-23T17:09:24Z",
+        "event": "Commit 358bec7 added the approved regional holiday to the calendar.",
+        "role": "cause",
+        "evidence_id": "E9"
+      },
+      {
+        "time": "2026-12-23T17:09:34Z",
+        "event": "The first low orders run created nine orders from one open region.",
+        "role": "effect",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-23T17:09:35Z",
+        "event": "Payments and shipments each processed nine rows successfully.",
+        "role": "effect",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-23T17:09:50Z",
+        "event": "The next payments and shipments runs each processed 11 rows successfully.",
+        "role": "effect",
+        "evidence_id": "E2"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "The low counts reflect the approved regional holiday.",
+        "status": "confirmed",
+        "reason": "The approved closure applies on the alert date, the order generator scales by open regions, and the runs and regional shipment records match.",
+        "evidence_ids": [
+          "E9",
+          "E11",
+          "E2",
+          "E25"
+        ]
+      },
+      {
+        "statement": "A downstream carrier-label or payment-timeout change independently reduced rows.",
+        "status": "rejected",
+        "reason": "Those diffs change only a carrier label and provider timeout; the reduced count begins in orders and downstream jobs process all their inputs.",
+        "evidence_ids": [
+          "E8",
+          "E10",
+          "E2"
+        ]
+      },
+      {
+        "statement": "An unintended calendar configuration excluded eligible regions.",
+        "status": "rejected",
+        "reason": "The calendar explicitly documents regional-operations approval for the holiday and closed regions, and observed regional output matches it.",
+        "evidence_ids": [
+          "E9",
+          "E12",
+          "E25"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "payments",
+        "impact": "The first two reduced runs captured nine and 11 payments successfully.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E2",
+            "quote": "payments.log:15: 2026-12-23T17:09:35Z INFO payments run=498 finished status=success rows_in=9 rows_out=9"
+          },
+          {
+            "id": "E2",
+            "quote": "payments.log:18: 2026-12-23T17:09:50Z INFO payments run=502 finished status=success rows_in=11 rows_out=11"
+          }
+        ]
+      },
+      {
+        "component": "shipments",
+        "impact": "The first two reduced runs dispatched nine and 11 parcels successfully, all in west.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E25",
+            "quote": "2026-12-23T17:09:35Z | west | dispatched | 9"
+          },
+          {
+            "id": "E25",
+            "quote": "2026-12-23T17:09:50Z | west | dispatched | 11"
+          },
+          {
+            "id": "E2",
+            "quote": "shipments.log:18: 2026-12-23T17:09:50Z INFO shipments run=503 finished status=success rows_in=11 rows_out=11"
+          }
+        ]
+      },
+      {
+        "component": "delivery_dashboard",
+        "impact": "The dashboard continued publishing four-region snapshots; its five-minute input count was 777 on the first low cycle.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E7",
+            "quote": "delivery_dashboard.log:14: 2026-12-23T17:09:35Z INFO delivery_dashboard run=500 published snapshot for 4 regions, 777 parcels"
+          },
+          {
+            "id": "E16",
+            "quote": "            \"WHERE shipped_at > now() - make_interval(mins => %s) GROUP BY region\", (window,)).fetchall()"
+          },
+          {
+            "id": "E15",
+            "quote": "  window_minutes: 5"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "The available database role cannot directly read public.orders, so order output was corroborated using job logs and downstream records rather than a direct orders-table query."
+    ],
+    "recommended_fix": "No pipeline repair is indicated. Consider making row-count alert expectations calendar-aware to reduce expected holiday alerts."
+  },
+  "confidence": {
+    "score": 0.95,
+    "level": "high",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.25,
+        "out_of": 0.25,
+        "why": "change, code, data, logs"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "orders feeds shipments"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "2 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0.2,
+        "out_of": 0.2,
+        "why": "confirmed"
+      },
+      {
+        "factor": "Upper limit",
+        "points": 0,
+        "out_of": 0,
+        "why": "never above 95%, because evidence is not certainty"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Mechanism and magnitude",
+        "result": "The calendar closes three of four regions, and the order generator scales the configured 34–45 range by the open-region fraction, yielding approximately 8–11 orders per run; observed runs produced 9–11."
+      },
+      {
+        "point": "Timing and competing changes",
+        "result": "The last pre-change run produced 42 orders; subsequent runs produced 9–11. The simultaneous changes altered a payment timeout and carrier label, not order volume."
+      },
+      {
+        "point": "Downstream continuity",
+        "result": "Across seven post-change runs, payments and shipments each processed 71 inputs and outputs. All 71 post-change payments had matching shipments with consistent regions, and all post-change shipments were dispatched in west."
+      },
+      {
+        "point": "Holiday authorization",
+        "result": "The calendar identifies regional operations as owner and asserts approval, but no independent approval record was found in the available repository or logs."
+      }
+    ],
+    "strongest_objection": "The approval is asserted in the calendar entry itself, not independently verified; an erroneous or unauthorized closure would make the false-alarm verdict incorrect despite the technically sound mechanism.",
+    "reason": "The documented closure, scaling code, timing, observed regional output and downstream matching all support the diagnosis. The lack of independent approval evidence is a remaining uncertainty, not evidence contradicting it.",
+    "evidence": [
+      {
+        "id": "E9",
+        "quote": "+    regions: [north, south, east]"
+      },
+      {
+        "id": "E9",
+        "quote": "+    reason: Regional holiday, approved by regional operations"
+      },
+      {
+        "id": "E11",
+        "quote": "jobs/orders.py:34:     count = round(random.randint(config[\"min_per_run\"], config[\"max_per_run\"]) * len(regions) / len(REGIONS))"
+      },
+      {
+        "id": "E15",
+        "quote": "config/platform.yaml:5:   min_per_run: 34"
+      },
+      {
+        "id": "E15",
+        "quote": "config/platform.yaml:6:   max_per_run: 45"
+      },
+      {
+        "id": "E31",
+        "quote": "493 | orders | 2026-12-23T17:09:19Z | 2026-12-23T17:09:19Z | success | 0 | 42 | NULL | 29c958b"
+      },
+      {
+        "id": "E32",
+        "quote": "shipments | success | 7 | 9 | 11 | 71 | 71"
+      },
+      {
+        "id": "E33",
+        "quote": "71 | 0 | 0"
+      },
+      {
+        "id": "E34",
+        "quote": "west | 71 | 0"
+      },
+      {
+        "id": "E12",
+        "quote": "config/calendar.yaml:1: # Trading calendar. Closed regions take no orders. Owned by regional operations."
+      },
+      {
+        "id": "E10",
+        "quote": "+  request_timeout_seconds: 12"
+      },
+      {
+        "id": "E8",
+        "quote": "+  default_carrier: ground"
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "confirmed",
+    "comparison": [
+      {
+        "what": "orders: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "orders: rows per run",
+        "with_change": 10,
+        "without_change": 43
+      },
+      {
+        "what": "shipments: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "shipments: rows per run",
+        "with_change": 10,
+        "without_change": 43
+      }
+    ],
+    "evidence_id": "E35"
+  },
+  "lineage": [
+    [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    [
+      "orders",
+      "public.orders"
+    ],
+    [
+      "payment_provider_api",
+      "payments"
+    ],
+    [
+      "payments",
+      "public.payments"
+    ],
+    [
+      "public.orders",
+      "payments"
+    ],
+    [
+      "public.payments",
+      "shipments"
+    ],
+    [
+      "public.shipments",
+      "delivery_dashboard"
+    ],
+    [
+      "shipments",
+      "public.shipments"
+    ]
+  ],
+  "causal_path": [
+    "orders",
+    "public.orders",
+    "payments",
+    "public.payments",
+    "shipments"
+  ],
+  "missing_evidence": [
+    "The available database role cannot directly read public.orders, so order output was corroborated using job logs and downstream records rather than a direct orders-table query."
+  ],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-23T17:09:53Z",
+      "tool": "get_job_history",
+      "args": {
+        "limit": 40
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-23T17:09:54Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "shipments|payments|orders",
+        "order": "newest",
+        "limit": 40
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-23T17:10:03Z",
+      "tool": "get_lineage",
+      "args": {},
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-23T17:10:03Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-23T16:30:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-23T17:10:03Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-23T17:10:03Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-23T17:10:03Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "region|config|deploy|rollback|holiday|clos",
+        "order": "newest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-23T17:10:07Z",
+      "tool": "show_change",
+      "args": {
+        "change": "4dfa51b"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-23T17:10:07Z",
+      "tool": "show_change",
+      "args": {
+        "change": "358bec7"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-23T17:10:07Z",
+      "tool": "show_change",
+      "args": {
+        "change": "bf2af03"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-23T17:10:08Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/orders.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-23T17:10:08Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/calendar.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-23T17:10:08Z",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/runbook.md"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-23T17:10:08Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-23T17:10:08Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-23T17:10:08Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/delivery_dashboard.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-23T17:10:15Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/payments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-23T17:10:15Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-23T17:10:15Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT 'payments' AS dataset, CASE WHEN paid_at < '2026-12-23T17:09:24Z' THEN 'before' ELSE 'after' END AS period, region, count(*) AS rows FROM public.payments WHERE paid_at >= '2026-12-23T17:09:19Z' GROUP BY 1,2,3 UNION ALL SELECT 'shipments', CASE WHEN shipped_at < '2026-12-23T17:09:24Z' THEN 'before' ELSE 'after' END, region, count(*) FROM public.shipments WHERE shipped_at >= '2026-12-23T17:09:19Z' GROUP BY 1,2,3 ORDER BY 1,2,3"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-23T17:10:15Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT at, db_user, command, statement FROM ops.ddl_audit WHERE at >= '2026-12-23T17:09:00Z' ORDER BY at DESC"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-23T17:10:15Z",
+      "tool": "get_job_history",
+      "args": {
+        "status": "failed",
+        "since": "2026-12-23T17:09:00Z",
+        "limit": 50
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-23T17:10:15Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": ".",
+        "level": "ERROR",
+        "since": "2026-12-23T17:09:00Z",
+        "order": "newest",
+        "limit": 50
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E23",
+      "at": "2026-12-23T17:10:15Z",
+      "tool": "list_changes",
+      "args": {
+        "path": "config/calendar.yaml",
+        "limit": 30
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E24",
+      "at": "2026-12-23T17:10:22Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT paid_at, region, status, count(*) AS rows FROM public.payments WHERE paid_at >= '2026-12-23T17:09:19Z' GROUP BY paid_at, region, status ORDER BY paid_at, region"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E25",
+      "at": "2026-12-23T17:10:22Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT shipped_at, region, status, count(*) AS rows FROM public.shipments WHERE shipped_at >= '2026-12-23T17:09:19Z' GROUP BY shipped_at, region, status ORDER BY shipped_at, region"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E26",
+      "at": "2026-12-23T17:10:22Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT snapshot_at, region, parcels FROM public.delivery_dashboard WHERE snapshot_at >= '2026-12-23T17:09:20Z' ORDER BY snapshot_at, region"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E27",
+      "at": "2026-12-23T17:10:22Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "watcher|alert|row_count|holiday|calendar"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E28",
+      "at": "2026-12-23T17:10:22Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "shipments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E29",
+      "at": "2026-12-23T17:10:59Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "(?i)holiday|closure|calendar|approval|regional operations"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E30",
+      "at": "2026-12-23T17:11:02Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "(?i)holiday|calendar|approval|region|closure",
+        "order": "newest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E31",
+      "at": "2026-12-23T17:11:02Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "orders",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E32",
+      "at": "2026-12-23T17:11:06Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT j.job, j.status, count(*) AS runs, min(j.rows_out) AS min_out, max(j.rows_out) AS max_out, sum(j.rows_in) AS total_in, sum(j.rows_out) AS total_out FROM ops.job_runs j WHERE j.started_at >= '2026-12-23T17:09:24Z' AND j.job IN ('orders','payments','shipments') GROUP BY j.job, j.status ORDER BY j.job, j.status"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E33",
+      "at": "2026-12-23T17:11:11Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS payments_after, count(*) FILTER (WHERE s.payment_id IS NULL) AS payments_without_shipment, count(*) FILTER (WHERE s.payment_id IS NOT NULL AND p.region <> s.region) AS mismatched_regions FROM public.payments p LEFT JOIN public.shipments s ON s.payment_id = p.payment_id WHERE p.paid_at >= '2026-12-23T17:09:24Z'"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E34",
+      "at": "2026-12-23T17:11:11Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT region, count(*) AS shipments, count(*) FILTER (WHERE status <> 'dispatched') AS not_dispatched FROM public.shipments WHERE shipped_at >= '2026-12-23T17:09:24Z' GROUP BY region ORDER BY region"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E35",
+      "at": "2026-12-23T17:11:35Z",
+      "tool": "replay",
+      "args": {
+        "undo": "358bec7"
+      },
+      "kind": "replay",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 14,
+    "input_tokens": 137250,
+    "cached_input_tokens": 109371,
+    "output_tokens": 5988,
+    "reasoning_tokens": 1094,
+    "total_tokens": 143238,
+    "tool_calls": 28,
+    "doubter_tool_calls": 6,
+    "seconds": 103.6,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

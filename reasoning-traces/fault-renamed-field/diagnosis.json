@@ -1,0 +1,883 @@
+{
+  "id": "public-payments-20261223-170051",
+  "error": null,
+  "signal": {
+    "id": "public-payments-20261223-170051",
+    "detected_at": "2026-12-23T17:00:51Z",
+    "detected_by": "watcher",
+    "source": "null_rate",
+    "entity": "public.payments",
+    "symptom": "more empty values than usual in column amount",
+    "observed": "100% of the last 30 rows",
+    "usual": "0%"
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "schema_or_data_contract_change",
+    "severity": "high",
+    "reason": "Migration renamed orders.amount without updating the payments consumer; valid order amounts became null payment amounts, and shipments failed (E10, E13, E18, E27)."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "schema_or_data_contract_change",
+    "severity": "high",
+    "title": "Orders amount rename leaves payments writing null amounts",
+    "summary": "An orders schema migration renamed amount to total_amount without updating the payments consumer, which silently maps the missing old field to null. The affected payments were marked captured locally, while the next shipment run failed because declared values were missing.",
+    "symptom_component": "public.payments",
+    "root_cause": {
+      "statement": "Commit e236d36 renamed orders.amount to total_amount, but payments still reads amount and writes null when the old key is absent.",
+      "component": "public.orders",
+      "change_ref": "e236d36",
+      "evidence": [
+        {
+          "id": "E10",
+          "quote": "+ALTER TABLE orders RENAME COLUMN amount TO total_amount;"
+        },
+        {
+          "id": "E19",
+          "quote": "2026-12-23T17:00:49Z | platform_admin | ALTER TABLE | ALTER TABLE orders RENAME COLUMN amount TO total_amount;"
+        },
+        {
+          "id": "E13",
+          "quote": "jobs/payments.py:23:     amount = order.get(\"amount\")"
+        },
+        {
+          "id": "E13",
+          "quote": "jobs/payments.py:27:         \"amount\": float(amount) if amount is not None else None,"
+        },
+        {
+          "id": "E18",
+          "quote": "497 | 42 | 42 | 42 | 0 | 42"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-23T17:00:37Z",
+      "evidence_id": "E18"
+    },
+    "first_bad": {
+      "time": "2026-12-23T17:00:50Z",
+      "evidence_id": "E18"
+    },
+    "causal_chain": [
+      {
+        "step": "The migration renamed the orders amount column, while the orders job was updated to populate the new field.",
+        "component": "public.orders",
+        "evidence": [
+          {
+            "id": "E10",
+            "quote": "+ALTER TABLE orders RENAME COLUMN amount TO total_amount;"
+          },
+          {
+            "id": "E10",
+            "quote": "+        \"total_amount\": round(random.uniform(200, 5000), 2),"
+          },
+          {
+            "id": "E18",
+            "quote": "497 | 42 | 42 | 42 | 0 | 42"
+          }
+        ]
+      },
+      {
+        "step": "The payments job selects the renamed order columns but still looks up the old amount key, turning its absence into null and inserting that batch.",
+        "component": "payments",
+        "evidence": [
+          {
+            "id": "E13",
+            "quote": "jobs/payments.py:36:             \"SELECT o.* FROM orders o LEFT JOIN payments p USING (order_id) \""
+          },
+          {
+            "id": "E13",
+            "quote": "jobs/payments.py:23:     amount = order.get(\"amount\")"
+          },
+          {
+            "id": "E13",
+            "quote": "jobs/payments.py:27:         \"amount\": float(amount) if amount is not None else None,"
+          },
+          {
+            "id": "E13",
+            "quote": "jobs/payments.py:47:                 \"VALUES (%(order_id)s, %(region)s, %(amount)s, %(currency)s, 'captured')\", batch)"
+          }
+        ]
+      },
+      {
+        "step": "All 42 payments for the affected order batch have null amounts despite non-null order amounts.",
+        "component": "public.payments",
+        "evidence": [
+          {
+            "id": "E18",
+            "quote": "497 | 42 | 42 | 42 | 0 | 42"
+          },
+          {
+            "id": "E22",
+            "quote": "497 | 42 | 439.52 | 4965.88 | 42 | 42 | 42 | 0"
+          }
+        ]
+      },
+      {
+        "step": "Shipments uses payment amount as declared value and fails the batch when the value is missing.",
+        "component": "shipments",
+        "evidence": [
+          {
+            "id": "E15",
+            "quote": "jobs/shipments.py:12:             \"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \""
+          },
+          {
+            "id": "E15",
+            "quote": "jobs/shipments.py:16:         unpriced = [p for p in payments if p[\"declared_value\"] is None]"
+          },
+          {
+            "id": "E27",
+            "quote": "499 | shipments | 2026-12-23T17:00:52Z | 2026-12-23T17:00:52Z | failed | 42 | 0 | cannot calculate insurance premium for 42 of 42 parcels: declared value is missing | 06a3c1e"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-23T17:00:37Z",
+        "event": "The last healthy payment batch finished with all 43 amounts present.",
+        "role": "context",
+        "evidence_id": "E18"
+      },
+      {
+        "time": "2026-12-23T17:00:41Z",
+        "event": "Commit e236d36 introduced the orders field rename and migration.",
+        "role": "cause",
+        "evidence_id": "E5"
+      },
+      {
+        "time": "2026-12-23T17:00:49Z",
+        "event": "The database applied the column rename.",
+        "role": "effect",
+        "evidence_id": "E19"
+      },
+      {
+        "time": "2026-12-23T17:00:50Z",
+        "event": "The first affected payment batch began writing null amounts for orders whose amounts were present.",
+        "role": "effect",
+        "evidence_id": "E18"
+      },
+      {
+        "time": "2026-12-23T17:00:52Z",
+        "event": "The shipment run failed on 42 missing declared values.",
+        "role": "effect",
+        "evidence_id": "E27"
+      },
+      {
+        "time": "2026-12-23T17:00:53Z",
+        "event": "The dashboard published a four-region snapshot after the failed shipment run.",
+        "role": "effect",
+        "evidence_id": "E9"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "The orders schema rename broke the payments mapping.",
+        "status": "confirmed",
+        "reason": "The migration renames the field, the consumer still reads the old key, and matched rows show valid orders but null payment amounts.",
+        "evidence_ids": [
+          "E10",
+          "E13",
+          "E18"
+        ]
+      },
+      {
+        "statement": "Missing order values or provider response data caused the stored nulls.",
+        "status": "rejected",
+        "reason": "All affected orders have values; the payment insertion uses the locally constructed batch and ignores the returned charge response.",
+        "evidence_ids": [
+          "E18",
+          "E13"
+        ]
+      },
+      {
+        "statement": "The nulls were intended or were solely a monitoring error.",
+        "status": "rejected",
+        "reason": "Payment rows actually have missing amounts and shipments failed because declared values were missing.",
+        "evidence_ids": [
+          "E22",
+          "E27"
+        ]
+      },
+      {
+        "statement": "The provider timeout or carrier label change caused the null amounts.",
+        "status": "rejected",
+        "reason": "The diffs only change a request timeout and shipment carrier label, while the field rename directly breaks the payment mapping.",
+        "evidence_ids": [
+          "E11",
+          "E12",
+          "E10",
+          "E13"
+        ]
+      },
+      {
+        "statement": "A separate uncommitted DDL or permission change caused the symptom.",
+        "status": "rejected",
+        "reason": "The audited database change is the migration's rename, and payments successfully read and wrote rows.",
+        "evidence_ids": [
+          "E19",
+          "E10",
+          "E1"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "shipments",
+        "impact": "The next run failed for all 42 affected parcels and produced no shipments.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E27",
+            "quote": "499 | shipments | 2026-12-23T17:00:52Z | 2026-12-23T17:00:52Z | failed | 42 | 0 | cannot calculate insurance premium for 42 of 42 parcels: declared value is missing | 06a3c1e"
+          },
+          {
+            "id": "E22",
+            "quote": "497 | 42 | 439.52 | 4965.88 | 42 | 42 | 42 | 0"
+          }
+        ]
+      },
+      {
+        "component": "delivery_dashboard",
+        "impact": "The published rolling shipment snapshot omits the affected undelivered parcels; its run itself succeeded.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E21",
+            "quote": "jobs/delivery_dashboard.py:9:             \"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+          },
+          {
+            "id": "E22",
+            "quote": "497 | 42 | 439.52 | 4965.88 | 42 | 42 | 42 | 0"
+          },
+          {
+            "id": "E9",
+            "quote": "delivery_dashboard.log:14: 2026-12-23T17:00:53Z INFO delivery_dashboard run=500 published snapshot for 4 regions, 732 parcels"
+          }
+        ]
+      },
+      {
+        "component": "payment_provider_api",
+        "impact": "The affected payment requests are constructed with null amounts; actual provider-side charge outcomes are not established.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E13",
+            "quote": "jobs/payments.py:12:         {\"reference\": p[\"order_id\"], \"amount\": p[\"amount\"], \"currency\": p[\"currency\"]} for p in batch]})"
+          },
+          {
+            "id": "E13",
+            "quote": "jobs/payments.py:27:         \"amount\": float(amount) if amount is not None else None,"
+          },
+          {
+            "id": "E18",
+            "quote": "497 | 42 | 42 | 42 | 0 | 42"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "Provider-side charge records are needed to establish whether any money was actually captured and to guide safe reconciliation.",
+      "The watcher's precise subsecond evaluation time is not available: a query through exactly 17:00:51Z finds 20 nulls among 30 rows, while the sample through 17:00:52Z finds 30; payment timestamps are displayed at second precision (E23, E28)."
+    ],
+    "recommended_fix": "Coordinate a compatible orders/payments schema change: map total_amount explicitly, reject missing amounts before provider calls and inserts, and add cross-job schema-contract tests. Reconcile provider charge records and repair affected payments and shipments only after verifying actual charge outcomes."
+  },
+  "confidence": {
+    "score": 0.95,
+    "level": "high",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.25,
+        "out_of": 0.25,
+        "why": "change, code, data, job_history"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "public.orders feeds public.payments"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "4 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0.2,
+        "out_of": 0.2,
+        "why": "confirmed"
+      },
+      {
+        "factor": "Upper limit",
+        "points": 0,
+        "out_of": 0,
+        "why": "never above 95%, because evidence is not certainty"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Timing and alternative bad input",
+        "result": "Across the examined window, 885 pre-rename payments had no null amounts; all 231 post-rename payments had null amounts despite priced matching orders. The first null followed the logged migration."
+      },
+      {
+        "point": "Mechanism and row mapping",
+        "result": "The current orders schema exposes total_amount rather than amount; the payments mapping reads the absent old key and inserts None, and the connection uses dict rows."
+      },
+      {
+        "point": "Competing changes and legitimate workflow",
+        "result": "The other simultaneous changes only adjust provider timeout and carrier label; the runbook documents that schema migrations are applied before the next cycle, not that null payments are intended."
+      },
+      {
+        "point": "Downstream consequence",
+        "result": "The shipment job explicitly rejects missing declared values, and the affected 42-row shipment run failed with that error."
+      }
+    ],
+    "strongest_objection": "The alert's exact subsecond sample time is not established, and local captured status does not prove provider-side charges; neither uncertainty contradicts the schema-mapping cause of the stored nulls.",
+    "reason": "Independent aggregate data and migration timing match the code-level failure mechanism; the tested rival configuration changes do not explain the null mapping.",
+    "evidence": [
+      {
+        "id": "E34",
+        "quote": "after rename | 231 | 231 | 231 | 2026-12-23T17:00:50Z | NULL"
+      },
+      {
+        "id": "E34",
+        "quote": "before rename | 885 | 0 | 0 | NULL | 2026-12-23T17:00:37Z"
+      },
+      {
+        "id": "E33",
+        "quote": "scheduler.log:5: 2026-12-23T17:00:49Z INFO scheduler applied migration 005_orders_fields.sql"
+      },
+      {
+        "id": "E32",
+        "quote": "  columns: order_id bigint not null, customer_name text not null (blocked for you), customer_email text not null (blocked for you), customer_phone text not null (blocked for you), region text not null, total_amount numeric(12,2) not null, currency text not null, created_at timestamp with time zone not null, run_id bigint"
+      },
+      {
+        "id": "E13",
+        "quote": "jobs/payments.py:23:     amount = order.get(\"amount\")"
+      },
+      {
+        "id": "E13",
+        "quote": "jobs/payments.py:27:         \"amount\": float(amount) if amount is not None else None,"
+      },
+      {
+        "id": "E16",
+        "quote": "jobs/common.py:44:                            password=os.environ[\"DB_SERVICE_PASSWORD\"], row_factory=dict_row, autocommit=True)"
+      },
+      {
+        "id": "E12",
+        "quote": "+  request_timeout_seconds: 12"
+      },
+      {
+        "id": "E11",
+        "quote": "+  default_carrier: ground"
+      },
+      {
+        "id": "E17",
+        "quote": "docs/runbook.md:6: - Schema changes go through `db/migrations` and are applied before the next cycle."
+      },
+      {
+        "id": "E15",
+        "quote": "jobs/shipments.py:16:         unpriced = [p for p in payments if p[\"declared_value\"] is None]"
+      },
+      {
+        "id": "E27",
+        "quote": "499 | shipments | 2026-12-23T17:00:52Z | 2026-12-23T17:00:52Z | failed | 42 | 0 | cannot calculate insurance premium for 42 of 42 parcels: declared value is missing | 06a3c1e"
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "confirmed",
+    "comparison": [
+      {
+        "what": "orders: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "orders: rows per run",
+        "with_change": 37,
+        "without_change": 43
+      },
+      {
+        "what": "payments: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "payments: rows per run",
+        "with_change": 37,
+        "without_change": 43
+      },
+      {
+        "what": "shipments: failed runs",
+        "with_change": "2 of 2 (cannot calculate insurance premium for 74 of 74 parcels: declared value is missing)",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "public.payments.amount: empty values",
+        "with_change": "100%",
+        "without_change": "0%"
+      }
+    ],
+    "evidence_id": "E35"
+  },
+  "lineage": [
+    [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    [
+      "orders",
+      "public.orders"
+    ],
+    [
+      "payment_provider_api",
+      "payments"
+    ],
+    [
+      "payments",
+      "public.payments"
+    ],
+    [
+      "public.orders",
+      "payments"
+    ],
+    [
+      "public.payments",
+      "shipments"
+    ],
+    [
+      "public.shipments",
+      "delivery_dashboard"
+    ],
+    [
+      "shipments",
+      "public.shipments"
+    ]
+  ],
+  "causal_path": [
+    "public.orders",
+    "payments",
+    "public.payments",
+    "shipments"
+  ],
+  "missing_evidence": [
+    "Provider-side charge records are needed to establish whether any money was actually captured and to guide safe reconciliation.",
+    "The watcher's precise subsecond evaluation time is not available: a query through exactly 17:00:51Z finds 20 nulls among 30 rows, while the sample through 17:00:52Z finds 30; payment timestamps are displayed at second precision (E23, E28)."
+  ],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-23T17:00:55Z",
+      "tool": "get_job_history",
+      "args": {
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-23T17:00:55Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "payments|amount|null_rate",
+        "order": "newest",
+        "limit": 40
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-23T17:00:55Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "public.payments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-23T17:00:55Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "public.payments"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-23T17:01:05Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-23T16:45:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-23T17:01:05Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-23T17:01:05Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-23T17:01:05Z",
+      "tool": "get_lineage",
+      "args": {},
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-23T17:01:05Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": ".*",
+        "since": "2026-12-23T16:59:30Z",
+        "order": "newest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "show_change",
+      "args": {
+        "change": "e236d36"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "show_change",
+      "args": {
+        "change": "06a3c1e"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "show_change",
+      "args": {
+        "change": "48f912c"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/payments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/orders.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/runbook.md"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT o.run_id, count(*) AS orders, count(o.total_amount) AS orders_with_amount, count(p.payment_id) AS payments, count(p.amount) AS payments_with_amount, count(*) FILTER (WHERE p.payment_id IS NOT NULL AND p.amount IS NULL) AS null_payment_amounts, min(o.created_at) AS first_order, min(p.paid_at) AS first_payment, max(p.paid_at) AS last_payment FROM public.orders o LEFT JOIN public.payments p ON p.order_id = o.order_id WHERE o.run_id IN (493,497,501) GROUP BY o.run_id ORDER BY o.run_id;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT at, db_user, command, statement FROM ops.ddl_audit ORDER BY at DESC LIMIT 20;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT name, applied_at FROM ops.schema_migrations ORDER BY applied_at;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-23T17:01:12Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/delivery_dashboard.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-23T17:01:23Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT o.run_id, count(*) AS orders, min(o.total_amount) AS min_order_amount, max(o.total_amount) AS max_order_amount, count(p.payment_id) AS payments, count(*) FILTER (WHERE p.amount IS NULL) AS null_payment_amounts, count(*) FILTER (WHERE p.status = 'captured') AS captured_payments, count(s.shipment_id) AS shipped FROM public.orders o LEFT JOIN public.payments p ON p.order_id = o.order_id LEFT JOIN public.shipments s ON s.payment_id = p.payment_id WHERE o.run_id IN (493,497) GROUP BY o.run_id ORDER BY o.run_id;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E23",
+      "at": "2026-12-23T17:01:23Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS sampled_rows, count(*) FILTER (WHERE amount IS NULL) AS null_amounts, min(paid_at) AS first_paid_at, max(paid_at) AS last_paid_at FROM (SELECT amount, paid_at FROM public.payments WHERE paid_at <= '2026-12-23T17:00:51Z' ORDER BY paid_at DESC, payment_id DESC LIMIT 30) sample;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E24",
+      "at": "2026-12-23T17:01:23Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT snapshot_at, count(*) AS regions, sum(parcels) AS parcels, sum(insured_total) AS insured_total FROM public.delivery_dashboard WHERE snapshot_at >= '2026-12-23T17:00:35Z' AND snapshot_at <= '2026-12-23T17:00:55Z' GROUP BY snapshot_at ORDER BY snapshot_at;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E25",
+      "at": "2026-12-23T17:01:23Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E26",
+      "at": "2026-12-23T17:01:23Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "amount|provider|charge|005_orders_fields"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E27",
+      "at": "2026-12-23T17:01:23Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-23T17:00:30Z",
+        "until": "2026-12-23T17:01:00Z",
+        "limit": 10
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E28",
+      "at": "2026-12-23T17:01:29Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS sampled_rows, count(*) FILTER (WHERE amount IS NULL) AS null_amounts, min(paid_at) AS first_paid_at, max(paid_at) AS last_paid_at FROM (SELECT amount, paid_at FROM public.payments WHERE paid_at <= '2026-12-23T17:00:52Z' ORDER BY paid_at DESC, payment_id DESC LIMIT 30) sample;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E29",
+      "at": "2026-12-23T17:01:29Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT paid_at, count(*) AS payments, count(*) FILTER (WHERE amount IS NULL) AS null_amounts FROM public.payments WHERE paid_at >= '2026-12-23T17:00:35Z' AND paid_at <= '2026-12-23T17:00:52Z' GROUP BY paid_at ORDER BY paid_at;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E30",
+      "at": "2026-12-23T17:01:29Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "provider|HTTP|timeout|charge",
+        "since": "2026-12-23T17:00:30Z",
+        "until": "2026-12-23T17:00:53Z",
+        "order": "oldest",
+        "limit": 50
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E31",
+      "at": "2026-12-23T17:02:14Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "since": "2026-12-23T16:45:00Z",
+        "until": "2026-12-23T17:03:00Z",
+        "limit": 50
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E32",
+      "at": "2026-12-23T17:02:14Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "public.orders"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E33",
+      "at": "2026-12-23T17:02:14Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "provider|HTTP|timeout|charge|migration",
+        "since": "2026-12-23T17:00:30Z",
+        "until": "2026-12-23T17:01:10Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E34",
+      "at": "2026-12-23T17:02:19Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT CASE WHEN paid_at < '2026-12-23T17:00:49Z' THEN 'before rename' ELSE 'after rename' END AS period, count(*) AS payments, count(*) FILTER (WHERE p.amount IS NULL) AS null_payment_amounts, count(*) FILTER (WHERE p.amount IS NULL AND o.total_amount IS NOT NULL) AS null_with_priced_order, min(paid_at) FILTER (WHERE p.amount IS NULL) AS first_null, max(paid_at) FILTER (WHERE p.amount IS NOT NULL) AS last_nonnull FROM public.payments p JOIN public.orders o USING (order_id) WHERE paid_at >= '2026-12-23T16:55:00Z' AND paid_at < '2026-12-23T17:03:00Z' GROUP BY 1 ORDER BY 1"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E35",
+      "at": "2026-12-23T17:02:47Z",
+      "tool": "replay",
+      "args": {
+        "undo": "e236d36"
+      },
+      "kind": "replay",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 12,
+    "input_tokens": 117511,
+    "cached_input_tokens": 91145,
+    "output_tokens": 7179,
+    "reasoning_tokens": 1598,
+    "total_tokens": 124690,
+    "tool_calls": 30,
+    "doubter_tool_calls": 4,
+    "seconds": 115.4,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

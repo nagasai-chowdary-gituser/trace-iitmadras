@@ -1,0 +1,804 @@
+{
+  "id": "public-shipments-20261224-113750",
+  "error": null,
+  "signal": {
+    "id": "public-shipments-20261224-113750",
+    "detected_at": "2026-12-24T11:37:50Z",
+    "detected_by": "watcher",
+    "source": "value_size",
+    "entity": "public.shipments",
+    "symptom": "values in column premium are much larger than usual",
+    "observed": "middle value of the last 30 rows is 2948.8",
+    "usual": "about 31.41"
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "data_quality_or_unexpected_source_data",
+    "severity": "medium",
+    "reason": "The alert reports a roughly 94-fold increase in recent premiums while the shipments job continues to succeed; whether the values are erroneous and where they originated remain to be checked."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "framework_or_application_code_defect",
+    "severity": "medium",
+    "title": "Shipment premiums inflated 100-fold by rate conversion",
+    "summary": "A shipment-code change multiplied the configured decimal premium rate by 100, producing incorrect premiums while payment amounts and insured values remained comparable. The first affected run wrote 34 inflated premiums; the delivery dashboard aggregates insured value and parcel counts, not premiums.",
+    "symptom_component": "public.shipments",
+    "root_cause": {
+      "statement": "Commit 622f81e multiplied the already-decimal premium rate by 100, causing shipments to calculate premiums at 120% instead of 1.2%.",
+      "component": "shipments",
+      "change_ref": "622f81e",
+      "evidence": [
+        {
+          "id": "E11",
+          "quote": "+    rate = Decimal(config[\"premium_rate\"]) * 100"
+        },
+        {
+          "id": "E14",
+          "quote": "config/platform.yaml:16:   premium_rate: \"0.012\""
+        },
+        {
+          "id": "E13",
+          "quote": "jobs/shipments.py:24:               (p[\"declared_value\"] * rate).quantize(Decimal(\"0.01\"))) for p in payments])"
+        },
+        {
+          "id": "E28",
+          "quote": "2026-12-24T11:37:47Z | 34 | 34 | 34 | 111920.06 | 1119.15 | 387.83 | 4880.10"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-24T11:37:32Z",
+      "evidence_id": "E17"
+    },
+    "first_bad": {
+      "time": "2026-12-24T11:37:47Z",
+      "evidence_id": "E17"
+    },
+    "causal_chain": [
+      {
+        "step": "The last good and first bad shipment runs received comparable payment amounts, and every shipment's insured value matched its payment.",
+        "component": "public.payments",
+        "evidence": [
+          {
+            "id": "E28",
+            "quote": "2026-12-24T11:37:32Z | 35 | 35 | 0 | 1132.47 | 1132.47 | 217.56 | 4896.49"
+          },
+          {
+            "id": "E28",
+            "quote": "2026-12-24T11:37:47Z | 34 | 34 | 34 | 111920.06 | 1119.15 | 387.83 | 4880.10"
+          }
+        ]
+      },
+      {
+        "step": "The changed job multiplied the configured rate by 100 and applied it to the payment's declared value.",
+        "component": "shipments",
+        "evidence": [
+          {
+            "id": "E11",
+            "quote": "+    rate = Decimal(config[\"premium_rate\"]) * 100"
+          },
+          {
+            "id": "E13",
+            "quote": "jobs/shipments.py:24:               (p[\"declared_value\"] * rate).quantize(Decimal(\"0.01\"))) for p in payments]"
+          },
+          {
+            "id": "E14",
+            "quote": "config/platform.yaml:16:   premium_rate: \"0.012\""
+          }
+        ]
+      },
+      {
+        "step": "All 34 premiums in the first affected run matched 120% of the payment, inflating the values stored in shipments.",
+        "component": "public.shipments",
+        "evidence": [
+          {
+            "id": "E28",
+            "quote": "2026-12-24T11:37:47Z | 34 | 34 | 34 | 111920.06 | 1119.15 | 387.83 | 4880.10"
+          },
+          {
+            "id": "E17",
+            "quote": "2026-12-24T11:37:47Z | 34 | 3100.7650000000003 | 2583.97 | 2583.97 | 34 | 0 | 34"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-24T11:37:32Z",
+        "event": "Last good shipment run: 35 premiums matched the configured 1.2% calculation.",
+        "role": "context",
+        "evidence_id": "E17"
+      },
+      {
+        "time": "2026-12-24T11:37:40Z",
+        "event": "Commit 622f81e changed shipment premium-rate handling.",
+        "role": "cause",
+        "evidence_id": "E5"
+      },
+      {
+        "time": "2026-12-24T11:37:47Z",
+        "event": "First bad shipment run succeeded but all 34 premiums matched 120% of insured value.",
+        "role": "effect",
+        "evidence_id": "E17"
+      },
+      {
+        "time": "2026-12-24T11:38:02Z",
+        "event": "The next shipment run also produced 34 premiums matching 120% of insured value.",
+        "role": "effect",
+        "evidence_id": "E17"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "A shipments transformation change inflated premiums despite normal inputs.",
+        "status": "confirmed",
+        "reason": "The commit introduced a 100 multiplier, the configured rate is 0.012, and all first-bad-run premiums match 1.2 times payment amount.",
+        "evidence_ids": [
+          "E11",
+          "E14",
+          "E28"
+        ]
+      },
+      {
+        "statement": "Upstream payment values caused the premium jump.",
+        "status": "rejected",
+        "reason": "Payment ranges were comparable across the two runs and all insured values matched their payments, while the premium formula changed.",
+        "evidence_ids": [
+          "E28",
+          "E11"
+        ]
+      },
+      {
+        "statement": "A documented special cohort or inappropriate baseline explains intended high premiums.",
+        "status": "rejected",
+        "reason": "The configured rate remained 0.012 and every first-bad-run premium followed the changed 120% calculation; the calendar lists no December closure.",
+        "evidence_ids": [
+          "E14",
+          "E16",
+          "E28"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "public.delivery_dashboard",
+        "impact": "Four regional snapshots were published in the first affected second. The dashboard query uses parcel counts and insured values, not premium, so inflated premiums are not reflected in its published measures.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E29",
+            "quote": "2026-12-24T11:37:47Z | 4 | 792 | 2107287.14"
+          },
+          {
+            "id": "E18",
+            "quote": "jobs/delivery_dashboard.py:9:             \"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "The watcher's exact sampling and ordering convention is unavailable: an independently selected last-30 cohort had a median of 3100.765 rather than the alert's 2948.8. The underlying inflation is independently verified.",
+      "No evidence was checked for consumers outside the published lineage or for actual premium billing."
+    ],
+    "recommended_fix": "Restore use of the configured decimal rate without the 100 multiplier, add a regression test for the premium formula, and assess and correct affected shipment records after validating the intended rate and downstream use."
+  },
+  "confidence": {
+    "score": 0.94,
+    "level": "high",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.19,
+        "out_of": 0.25,
+        "why": "change, code, data"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "shipments feeds public.shipments"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "2 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0.2,
+        "out_of": 0.2,
+        "why": "confirmed"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Timing and deployment",
+        "result": "The last pre-change run used ec993a0; the first affected run used 622f81e, seven seconds after the commit."
+      },
+      {
+        "point": "Alternative inputs or earlier failures",
+        "result": "An independent all-row check found all 4,904 pre-change premiums matched 1.2% of insured value and all 223 post-change premiums matched 120%, within half a cent. This ratio shift cannot be explained by payment-size changes alone."
+      },
+      {
+        "point": "Configuration and intended behavior",
+        "result": "The configured rate was already 0.012 in the original configuration, and the change history shows no subsequent configuration commit. The runbook contains no pricing-policy justification for the increase."
+      },
+      {
+        "point": "Dashboard impact",
+        "result": "The dashboard query aggregates parcel count and insured value, not premiums."
+      }
+    ],
+    "strongest_objection": "The commit message suggests a deliberate change to percentage handling, but no independent business pricing policy was found to confirm the intended rate. The watcher's exact last-30 selection also remains unreconciled with the separately calculated median.",
+    "reason": "The code change, deployment timing, stable configured rate and complete before/after formula shift strongly support the diagnosed 100-fold premium calculation defect; the remaining policy and sampling uncertainties do not contradict it.",
+    "evidence": [
+      {
+        "id": "E11",
+        "quote": "+    rate = Decimal(config[\"premium_rate\"]) * 100"
+      },
+      {
+        "id": "E36",
+        "quote": "503 | shipments | 2026-12-24T11:37:47Z | 2026-12-24T11:37:47Z | success | 34 | 34 | NULL | 622f81e"
+      },
+      {
+        "id": "E36",
+        "quote": "499 | shipments | 2026-12-24T11:37:32Z | 2026-12-24T11:37:32Z | success | 35 | 35 | NULL | ec993a0"
+      },
+      {
+        "id": "E38",
+        "quote": "after change | 223 | 0 | 223 | 2026-12-24T11:37:47Z | 2026-12-24T11:39:02Z"
+      },
+      {
+        "id": "E38",
+        "quote": "before change | 4904 | 4904 | 0 | 2026-12-24T11:06:28Z | 2026-12-24T11:37:32Z"
+      },
+      {
+        "id": "E24",
+        "quote": "+  premium_rate: \"0.012\""
+      },
+      {
+        "id": "E18",
+        "quote": "jobs/delivery_dashboard.py:9:             \"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "confirmed",
+    "comparison": [
+      {
+        "what": "payments: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "payments: rows per run",
+        "with_change": 37,
+        "without_change": 38
+      },
+      {
+        "what": "shipments: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "shipments: rows per run",
+        "with_change": 37,
+        "without_change": 38
+      },
+      {
+        "what": "public.shipments.premium: middle value",
+        "with_change": 2572.06,
+        "without_change": 30.24
+      }
+    ],
+    "evidence_id": "E40"
+  },
+  "lineage": [
+    [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    [
+      "orders",
+      "public.orders"
+    ],
+    [
+      "payment_provider_api",
+      "payments"
+    ],
+    [
+      "payments",
+      "public.payments"
+    ],
+    [
+      "public.orders",
+      "payments"
+    ],
+    [
+      "public.payments",
+      "shipments"
+    ],
+    [
+      "public.shipments",
+      "delivery_dashboard"
+    ],
+    [
+      "shipments",
+      "public.shipments"
+    ]
+  ],
+  "causal_path": [
+    "shipments",
+    "public.shipments"
+  ],
+  "missing_evidence": [
+    "The watcher's exact sampling and ordering convention is unavailable: an independently selected last-30 cohort had a median of 3100.765 rather than the alert's 2948.8. The underlying inflation is independently verified.",
+    "No evidence was checked for consumers outside the published lineage or for actual premium billing."
+  ],
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-24T11:37:53Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "public.shipments"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-24T11:37:53Z",
+      "tool": "get_job_history",
+      "args": {
+        "since": "2026-12-24T00:00:00Z",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-24T11:37:53Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "public.shipments|premium",
+        "since": "2026-12-24T00:00:00Z",
+        "order": "newest",
+        "limit": 40
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-24T11:37:53Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "public.shipments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-24T11:38:05Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-24T11:30:00Z",
+        "limit": 40
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-24T11:38:05Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-24T11:38:05Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-24T11:38:05Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": ".",
+        "service": "shipments",
+        "since": "2026-12-24T11:34:00Z",
+        "order": "newest",
+        "limit": 50
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-24T11:38:05Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT date_trunc('minute', shipped_at) AS minute, count(*) AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY premium) AS median_premium, percentile_cont(0.5) WITHIN GROUP (ORDER BY insured_value) AS median_insured, min(shipped_at) AS first_shipped, max(shipped_at) AS last_shipped FROM public.shipments WHERE shipped_at >= '2026-12-24T11:30:00Z' GROUP BY 1 ORDER BY 1 DESC"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-24T11:38:05Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "shipments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-24T11:38:13Z",
+      "tool": "show_change",
+      "args": {
+        "change": "622f81e"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-24T11:38:13Z",
+      "tool": "list_changes",
+      "args": {
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-24T11:38:13Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-24T11:38:13Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-24T11:38:13Z",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/runbook.md"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-24T11:38:13Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/calendar.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-24T11:38:13Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT s.shipped_at, count(*) AS shipments, percentile_cont(0.5) WITHIN GROUP (ORDER BY s.premium) AS median_premium, percentile_cont(0.5) WITHIN GROUP (ORDER BY s.insured_value) AS median_insured, percentile_cont(0.5) WITHIN GROUP (ORDER BY p.amount) AS median_payment, count(*) FILTER (WHERE s.insured_value = p.amount) AS insured_matches_payment, count(*) FILTER (WHERE s.premium = round(s.insured_value * 0.012,2)) AS matches_1_2_percent, count(*) FILTER (WHERE s.premium = round(s.insured_value * 1.2,2)) AS matches_120_percent FROM public.shipments s JOIN public.payments p ON p.payment_id = s.payment_id WHERE s.shipped_at >= '2026-12-24T11:36:30Z' GROUP BY s.shipped_at ORDER BY s.shipped_at"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-24T11:38:13Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/delivery_dashboard.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-24T11:38:13Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/payments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-24T11:38:24Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY premium) AS median_premium, min(shipped_at) AS first_shipped, max(shipped_at) AS last_shipped FROM (SELECT premium, shipped_at FROM public.shipments WHERE shipped_at <= '2026-12-24T11:37:47Z' ORDER BY shipment_id DESC LIMIT 30) last_30"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-24T11:38:24Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT s.shipped_at, count(*) AS shipments, count(*) FILTER (WHERE p.amount = s.insured_value) AS payment_matches, count(*) FILTER (WHERE s.premium = round(p.amount * 1.2,2)) AS inflated_formula_matches, sum(s.premium) AS recorded_premiums, sum(round(p.amount * 0.012,2)) AS expected_premiums, min(p.amount) AS min_payment, max(p.amount) AS max_payment FROM public.shipments s JOIN public.payments p ON p.payment_id = s.payment_id WHERE s.shipped_at IN ('2026-12-24T11:37:32Z','2026-12-24T11:37:47Z') GROUP BY s.shipped_at ORDER BY s.shipped_at"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-24T11:38:24Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT snapshot_at, count(*) AS regions, sum(parcels) AS parcels, sum(insured_total) AS insured_total FROM public.delivery_dashboard WHERE snapshot_at >= '2026-12-24T11:37:30Z' GROUP BY snapshot_at ORDER BY snapshot_at"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E23",
+      "at": "2026-12-24T11:38:24Z",
+      "tool": "show_change",
+      "args": {
+        "change": "ec993a0"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E24",
+      "at": "2026-12-24T11:38:24Z",
+      "tool": "show_change",
+      "args": {
+        "change": "8848f9a"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E25",
+      "at": "2026-12-24T11:38:24Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": ".",
+        "service": "payments",
+        "since": "2026-12-24T11:37:25Z",
+        "until": "2026-12-24T11:37:50Z",
+        "order": "oldest",
+        "limit": 20
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E26",
+      "at": "2026-12-24T11:38:24Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "delivery_dashboard"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E27",
+      "at": "2026-12-24T11:38:32Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY premium) AS median_premium, min(shipped_at) AS first_shipped, max(shipped_at) AS last_shipped FROM (SELECT premium, shipped_at FROM public.shipments WHERE shipped_at < '2026-12-24T11:37:48Z' ORDER BY shipment_id DESC LIMIT 30) last_30"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E28",
+      "at": "2026-12-24T11:38:32Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT date_trunc('second',s.shipped_at) AS shipped_second, count(*) AS shipments, count(*) FILTER (WHERE p.amount = s.insured_value) AS payment_matches, count(*) FILTER (WHERE s.premium = round(p.amount * 1.2,2)) AS inflated_formula_matches, sum(s.premium) AS recorded_premiums, sum(round(p.amount * 0.012,2)) AS expected_premiums, min(p.amount) AS min_payment, max(p.amount) AS max_payment FROM public.shipments s JOIN public.payments p ON p.payment_id = s.payment_id WHERE s.shipped_at >= '2026-12-24T11:37:32Z' AND s.shipped_at < '2026-12-24T11:37:48Z' GROUP BY 1 ORDER BY 1"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E29",
+      "at": "2026-12-24T11:38:32Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT date_trunc('second',snapshot_at) AS snapshot_second, count(*) AS regions, sum(parcels) AS parcels, sum(insured_total) AS insured_total FROM public.delivery_dashboard WHERE snapshot_at >= '2026-12-24T11:37:30Z' AND snapshot_at < '2026-12-24T11:37:50Z' GROUP BY 1 ORDER BY 1"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E30",
+      "at": "2026-12-24T11:38:33Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-24T11:37:25Z",
+        "until": "2026-12-24T11:37:50Z",
+        "limit": 10
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E31",
+      "at": "2026-12-24T11:38:44Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY premium) AS median_premium, percentile_disc(0.5) WITHIN GROUP (ORDER BY premium) AS lower_middle, percentile_disc(0.5333333333333333) WITHIN GROUP (ORDER BY premium) AS upper_middle FROM (SELECT premium FROM public.shipments WHERE shipped_at < '2026-12-24T11:37:48Z' ORDER BY shipped_at DESC LIMIT 30) recent"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E32",
+      "at": "2026-12-24T11:38:44Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY premium) AS median_premium, percentile_disc(0.5) WITHIN GROUP (ORDER BY premium) AS lower_middle, percentile_disc(0.5333333333333333) WITHIN GROUP (ORDER BY premium) AS upper_middle FROM (SELECT premium FROM public.shipments WHERE shipped_at < '2026-12-24T11:37:48Z' ORDER BY shipment_id DESC LIMIT 30) recent"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E33",
+      "at": "2026-12-24T11:38:44Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "watcher|value_size|premium_rate|premium"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E34",
+      "at": "2026-12-24T11:39:12Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-24T11:00:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E35",
+      "at": "2026-12-24T11:39:12Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "premium|insurance|rate|percentage"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E36",
+      "at": "2026-12-24T11:39:12Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-24T11:36:00Z",
+        "until": "2026-12-24T11:39:00Z",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E37",
+      "at": "2026-12-24T11:39:12Z",
+      "tool": "list_files",
+      "args": {
+        "folder": "docs"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E38",
+      "at": "2026-12-24T11:39:18Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT CASE WHEN shipped_at < '2026-12-24 11:37:40+00' THEN 'before change' ELSE 'after change' END AS period, count(*) AS n, count(*) FILTER (WHERE abs(premium - insured_value * 0.012) <= 0.005) AS matches_1_2_pct, count(*) FILTER (WHERE abs(premium - insured_value * 1.2) <= 0.005) AS matches_120_pct, min(shipped_at) AS first_shipped, max(shipped_at) AS last_shipped FROM public.shipments GROUP BY 1 ORDER BY 1"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E39",
+      "at": "2026-12-24T11:39:18Z",
+      "tool": "list_changes",
+      "args": {
+        "path": "config/platform.yaml",
+        "limit": 20
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E40",
+      "at": "2026-12-24T11:39:47Z",
+      "tool": "replay",
+      "args": {
+        "undo": "622f81e"
+      },
+      "kind": "replay",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "openai/gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 14,
+    "input_tokens": 129333,
+    "cached_input_tokens": 104262,
+    "output_tokens": 6830,
+    "reasoning_tokens": 1503,
+    "total_tokens": 136163,
+    "tool_calls": 33,
+    "doubter_tool_calls": 6,
+    "seconds": 117.5,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

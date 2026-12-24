@@ -43,6 +43,7 @@ services:
       context: .
       dockerfile: agent/Dockerfile
     init: true
+    restart: on-failure
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

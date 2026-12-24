@@ -325,6 +325,18 @@ class Watcher:
             if generation != self.generation:
                 set_status(self.reports, "SLEEPING")
 
+    def step(self):
+        try:
+            symptoms = self.look()
+            self.failures = 0
+        except Exception as exc:
+            self.failures += 1
+            print(f"look failed: {type(exc).__name__}: {self.masker.text(exc)[:200]}", flush=True)
+            symptoms = self.tail.poll()
+            if self.failures * self.rules["every_seconds"] >= 20:
+                symptoms.append(symptom("connectivity", "database", "the database cannot be read", self.masker.text(exc)[:200]))
+        self.handle(symptoms)
+
     def run(self):
         set_status(self.reports, "SLEEPING")
         self.say("watching")
@@ -332,15 +344,9 @@ class Watcher:
         while True:
             began = time.monotonic()
             try:
-                symptoms = self.look()
-                self.failures = 0
-            except Exception as exc:
-                self.failures += 1
-                print(f"look failed: {type(exc).__name__}: {self.masker.text(exc)[:200]}", flush=True)
-                symptoms = self.tail.poll()
-                if self.failures * self.rules["every_seconds"] >= 20:
-                    symptoms.append(symptom("connectivity", "database", "the database cannot be read", self.masker.text(exc)[:200]))
-            self.handle(symptoms)
+                self.step()
+            except Exception:  # whatever goes wrong in one look, the watcher must still be there for the next
+                traceback.print_exc()
             time.sleep(max(0.5, self.rules["every_seconds"] - (time.monotonic() - began)))
 
 

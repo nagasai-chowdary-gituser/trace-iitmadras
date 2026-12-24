@@ -57,3 +57,20 @@ def test_grouping(entity, source, age, joins):
     fake = SimpleNamespace(interval=15)
     incident = {"entities": ["a"], "opened": 1000}
     assert Watcher.belongs(fake, symptom(source, entity, "x", "y"), incident, GRAPH, 1000 + age) is joins
+
+
+def test_the_watcher_survives_any_error(monkeypatch, tmp_path):
+    class Stop(BaseException):
+        pass
+    calls = []
+
+    def step():
+        calls.append(1)
+        if len(calls) == 3:
+            raise Stop
+        raise OSError("log folder is gone")
+    fake = SimpleNamespace(step=step, reports=tmp_path, say=lambda *a, **k: None, work=lambda: None, rules={"every_seconds": 0})
+    monkeypatch.setattr("agent.watcher.time.sleep", lambda s: None)
+    with pytest.raises(Stop):
+        Watcher.run(fake)
+    assert len(calls) == 3

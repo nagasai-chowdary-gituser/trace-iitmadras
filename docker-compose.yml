@@ -52,6 +52,7 @@ services:
     environment:
       OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in .env}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.1-terra}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-}
       PLATFORM_DB_HOST: company-db
       PLATFORM_DB_NAME: company

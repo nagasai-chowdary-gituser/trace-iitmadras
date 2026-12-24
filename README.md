@@ -186,7 +186,7 @@ After the blind test, the watcher was changed to survive unexpected errors, and 
 
 To use the agent on another platform, change `agent/config/agent.yaml` and the mounts in `docker-compose.yml`.
 
-**Model.** `gpt-6.1-terra` through the OpenAI Responses API, set with `OPENAI_MODEL`. `usage.json` records the model that actually answered. Response storage is turned off.
+**Model.** `gpt-6.1-terra` through the OpenAI Responses API, set with `OPENAI_MODEL`. `usage.json` records the model that actually answered. Response storage is turned off. To use another service that speaks the same API, set `OPENAI_BASE_URL` and that service's model name in `.env`. Such a service sees the masked evidence and has its own storage rules.
 
 **Cost.** Going by OpenAI's prices in December 2026 and our token counts, one live investigation costs about 6 to 7 US cents, and the full blind test about 60 cents. Watching costs nothing, because the watcher uses no AI. To make sure nothing can call the API, run `docker compose stop agent`.
 

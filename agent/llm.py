@@ -7,7 +7,7 @@ import openai
 
 class Model:
     def __init__(self, max_output_tokens):
-        self.client = openai.OpenAI(max_retries=0, timeout=60)  # seconds without any sign of life, not in total
+        self.client = openai.OpenAI(base_url=os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1", max_retries=0, timeout=60)  # seconds without any sign of life, not in total
         self.name = os.environ.get("OPENAI_MODEL") or "gpt-6.1-terra"
         self.effort = os.environ.get("OPENAI_REASONING_EFFORT") or None
         self.max_output_tokens = max_output_tokens
@@ -36,8 +36,8 @@ class Model:
         self.usage["input_tokens"] += used.input_tokens
         self.usage["output_tokens"] += used.output_tokens
         self.usage["total_tokens"] += used.total_tokens
-        self.usage["cached_input_tokens"] += used.input_tokens_details.cached_tokens or 0
-        self.usage["reasoning_tokens"] += used.output_tokens_details.reasoning_tokens or 0
+        self.usage["cached_input_tokens"] += getattr(used.input_tokens_details, "cached_tokens", 0) or 0
+        self.usage["reasoning_tokens"] += getattr(used.output_tokens_details, "reasoning_tokens", 0) or 0
         return response
 
     def _stream(self, request, progress):

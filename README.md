@@ -4,13 +4,15 @@ A small logistics company runs a live data platform. When something breaks, a wa
 
 The agent only diagnoses. It suggests a fix and never applies one.
 
+The [presentation](docs/presentation.pdf) explains it in 10 slides.
+
 ## Start
 
 You need Docker with Compose, and an OpenAI API key.
 
 ```
-git clone <this repository>
-cd <folder>
+git clone https://github.com/nagasai-chowdary-gituser/trace-iitmadras.git
+cd trace-iitmadras
 ```
 
 Copy `.env.example` to `.env` and put your key in it. Then:

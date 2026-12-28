@@ -57,6 +57,21 @@ class FileTree:
         start = max(1, start or 1)
         return "\n".join(f"{path}:{n}: {line[:2000]}" for n, line in enumerate(lines[start - 1:end or None], start))
 
+    def base(self):
+        try:
+            return self._git("rev-parse", "HEAD").strip()
+        except (Unavailable, ValueError):
+            return None
+
+    def raw_file(self, path, base=None):
+        target = self._path(path)
+        if base:
+            try:
+                return self._git("show", f"{base}:{self._name(target)}", newline="")
+            except ValueError:
+                return None
+        return target.read_bytes().decode("utf-8", "replace") if target.is_file() else None
+
     def search_code(self, pattern):
         match, hits = matcher(pattern), []
         for p in self._files():
@@ -68,16 +83,17 @@ class FileTree:
         return "\n".join([f"{len(hits)} matches", *hits[:100]])
 
     # --- Git ------------------------------------------------------------------
-    def _git(self, *args):
+    def _git(self, *args, newline=None):
         if not (self.repo / ".git").exists():
             raise Unavailable("change history is not available for this incident")
-        done = subprocess.run(
+        done = subprocess.run(  # bytes, because a diff needs the original line endings
             ["git", "-c", f"safe.directory={self.repo}", "-c", "core.fsmonitor=false", "--no-optional-locks", "--no-pager",
-             "-C", str(self.repo), *args], capture_output=True, text=True, timeout=20, errors="replace",
+             "-C", str(self.repo), *args], capture_output=True, timeout=20,
             env={"PATH": os.environ["PATH"], "TZ": "UTC", "GIT_OPTIONAL_LOCKS": "0"})
         if done.returncode:
-            raise ValueError(done.stderr.strip()[:500])
-        return done.stdout
+            raise ValueError(done.stderr.decode("utf-8", "replace").strip()[:500])
+        text = done.stdout.decode("utf-8", "replace")
+        return text if newline == "" else text.replace("\r\n", "\n")
 
     def _git_changes(self, path=None, since=None, limit=20):
         args = ["log", f"-n{max(1, min(limit or 20, 50))}", "--date=format-local:%Y-%m-%dT%H:%M:%SZ",

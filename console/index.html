@@ -10,6 +10,7 @@
   <p id="state" role="status" data-s="">Connecting</p>
   <p id="name"></p>
   <dl id="meters"></dl>
+  <button id="open-gate" hidden></button>
   <button id="history" aria-expanded="false">Past incidents</button>
 </header>
 <main>
@@ -22,9 +23,19 @@
     <ol id="checks" aria-label="What the agent has checked" hidden></ol>
     <div id="view" tabindex="0"></div>
     <p id="live" aria-hidden="true" hidden></p>
+    <div id="gate" role="region" aria-label="Approval" hidden></div>
   </section>
 </main>
 <dialog id="evidence"><div class="bar"><h2></h2><button>Close</button></div><p></p><pre></pre></dialog>
 <dialog id="list"><div class="bar"><h2>Past incidents</h2><button>Close</button></div><ul></ul></dialog>
+<dialog id="decide" aria-labelledby="decide-title"><form method="dialog">
+  <div class="bar"><h2 id="decide-title"></h2><button type="button">Close</button></div>
+  <div class="body">
+    <p id="decide-say"></p><ul id="decide-open" class="bullets"></ul>
+    <label for="decide-name">Your name</label><input id="decide-name" maxlength="80" autocomplete="name">
+    <label for="decide-comment"></label><textarea id="decide-comment" rows="4" maxlength="2000"></textarea>
+    <p id="decide-error" role="alert"></p>
+    <button id="decide-send" type="submit"></button>
+  </div></form></dialog>
 <script src="/console.js"></script>
 </html>

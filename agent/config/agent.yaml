@@ -49,6 +49,13 @@ limits:
   sql_rows: 40
   submit_attempts: 4
 
+remediation:              # the recommendation that follows a proven diagnosis; it is never applied
+  tool_calls: 8
+  turns: 8
+  submit_attempts: 3
+  rounds: 2               # one correction if the fix or its rollback fails in the sandbox
+  test_seconds: 150
+
 model:
   max_output_tokens: 12000
 

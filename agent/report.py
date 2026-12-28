@@ -53,8 +53,13 @@ def markdown(r):
     out += [f"- {m}" for m in r["missing_evidence"]] or ["Nothing important was missing."]
     if r["evidence_check"]["problems"]:
         out += ["", "## Evidence check problems", "", *[f"- {p}" for p in r["evidence_check"]["problems"]]]
-    if d["recommended_fix"]:
-        out += ["", "## Suggested fix (not applied)", "", d["recommended_fix"]]
+    fix = r["remediation"]
+    if fix["status"] == "ready":
+        out += ["", "## Recommended repair (not applied)", "", fix["plan"]["summary"], "", f"Sandbox test: {fix['test']['outcome']}. Risk: {fix['risk']['level']}. "
+                "The full package, with risks, impact, validation and rollback, is in `approval/package.md`. It waits for a person."]
+    else:
+        out += ["", "## Recommended repair", "", f"None: {fix['reason']}."]
+        out += ["", f"First idea from the diagnosis, not worked out and not tested: {d['recommended_fix']}"] if d["recommended_fix"] else []
     out += ["", "## Evidence collected", "", "| ID | Tool | Request | Result |", "|---|---|---|---|"]
     for e in r["evidence_index"]:
         args = json.dumps(e["args"], ensure_ascii=False)

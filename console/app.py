@@ -1,14 +1,18 @@
-"""Read-only live view. It only relays files the platform and the agent have written; it creates no steps."""
+"""Live view and approval gate. It relays files the platform and the agent have written and creates no steps.
+
+The only thing it can write is a person's decision, in its own folder. See approvals.py.
+"""
 import asyncio
 import json
 import os
 import re
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from console import approvals
 from console.masking import Masker
 
 LOGS = Path(os.environ.get("COMPANY_LOGS", "/company/logs"))
@@ -17,6 +21,13 @@ HERE = Path(__file__).resolve().parent
 STARTING_LINES = 200
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/ui", StaticFiles(directory=HERE.parent / "ui"))
+
+
+@app.middleware("http")
+async def only_from_this_computer(request, call_next):
+    if not approvals.is_local(request.headers):
+        return JSONResponse({"detail": "only for this computer"}, 403)
+    return await call_next(request)
 
 
 class Tail:
@@ -69,8 +80,8 @@ def message(kind, **data):
 
 async def stream():
     masker, logs = Masker(), {}
-    status = trace = incident = live = watcher = None
-    first, idle = True, 0
+    status = trace = incident = live = watcher = gate = None
+    first, idle, beat = True, 0, 0
     yield message("hello")
     while True:
         out, lines, restarted = [], [], False
@@ -95,6 +106,12 @@ async def stream():
             out.append(message("watcher", watching=state.get("watching"), looked_at=state.get("looked_at"), queue=[
                 i["signal"] for i in state["incidents"] if not i["investigated"] and i["signal"]["id"] not in (state.get("running"), (read_json(REPORTS / "status.json") or {}).get("incident"))],
                 also=[k for i in state["incidents"] if i["signal"]["id"] == state.get("running") for k in i["signal"].get("also_seen", [])]))
+        if beat % 4 == 0:  # once a second is enough for people
+            packages = approvals.overview(REPORTS)
+            if packages != gate:
+                gate = packages
+                out.append(message("approvals", items=gate))
+        beat += 1
         current = read_json(REPORTS / "status.json")
         if current and current != status:
             status = current
@@ -153,6 +170,30 @@ def incident(name: str):
     if not path or not (path / "trace.jsonl").is_file():
         raise HTTPException(404)
     return [json.loads(line) for line in (path / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+@app.get("/incidents/{name}/approval")
+def approval(name: str):
+    """The package and its decisions, or null if there is nothing to decide."""
+    path = folder(name)
+    if not path:
+        raise HTTPException(404)
+    return approvals.details(path)
+
+
+@app.post("/incidents/{name}/decision")
+async def decide(name: str, request: Request):
+    """Records what a person decided. It never carries anything out."""
+    path = folder(name)
+    if not path or request.headers.get("x-approval") != "1":
+        raise HTTPException(404 if not path else 403)
+    try:
+        body = await request.json()
+        return approvals.record(path, body if isinstance(body, dict) else {})
+    except approvals.Refused as exc:
+        return JSONResponse({"detail": exc.reason}, exc.status)
+    except ValueError:
+        return JSONResponse({"detail": "This was not a valid request."}, 400)
 
 
 @app.get("/console.{kind}")

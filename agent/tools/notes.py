@@ -63,4 +63,20 @@ REVIEW = note("submit_review", "File the result of trying to disprove the diagno
               outcome=enum(["disproved", "survived"]),
               tested=arr(obj(point=S, result=S)), strongest_objection=S, reason=S, evidence=arr(CITE))
 
+REMEDIATION = note(
+    "submit_remediation", "File the recommended repair for a person to approve. Code checks that every part is there.",
+    summary={"type": "string", "description": "The repair in one or two plain sentences"},
+    why_this_way={"type": "string", "description": "Why this repair, and which other option was considered and not chosen"},
+    changes={"type": "array", "description": "In the order in which a person should carry them out", "items": obj(
+        kind=enum(["edit_file", "run_sql", "manual_step"]), purpose=S,
+        component={"type": "string", "description": "The job, dataset or service it changes, named as in the lineage if it is there"},
+        path=MAYBE, old_text=MAYBE, new_text=MAYBE, statement=MAYBE, rollback=MAYBE, no_rollback_reason=MAYBE, instructions=MAYBE)},
+    risks=arr(obj(risk=S, likelihood=enum(["low", "medium", "high"]), effect=enum(["low", "medium", "high"]), reduced_by=S)),
+    impact=obj(components=arr(obj(component=S, effect=S, basis=enum(["observed", "inferred"]), evidence=arr(CITE))),
+               while_applying={"type": "string", "description": "What users and jobs notice while it is carried out"},
+               stored_data={"type": "string", "description": "What happens to data that is already stored"}),
+    validation=arr(obj(check=S, expected=S, query={"type": ["string", "null"], "description": "Read-only query that returns a single true when healthy"})),
+    rollback=obj(when={"type": "string", "description": "The sign that means: go back"}, steps=arr(S), limits={"type": "string", "description": "What a rollback does not bring back"}),
+    unknowns=arr(S), evidence=arr(CITE))
+
 SPECS = [TRIAGE, HYPOTHESES, DIAGNOSIS]

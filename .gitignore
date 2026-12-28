@@ -6,6 +6,8 @@
 # generated output
 reports/*
 !reports/.gitkeep
+decisions/*
+!decisions/.gitkeep
 
 # caches
 __pycache__/

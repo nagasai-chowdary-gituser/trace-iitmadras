@@ -5,7 +5,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agent import confidence, report, verify
+from agent import confidence, package, remediation, report, verify
 from agent.evidence import EvidenceStore, Trace
 from agent.masking import Masker
 from agent.replay import client as replay
@@ -15,6 +15,7 @@ from agent.tools import notes, registry
 PROMPTS = Path(__file__).parent / "prompts"
 INVESTIGATOR = (PROMPTS / "investigator.md").read_text(encoding="utf-8")
 DOUBTER = (PROMPTS / "doubter.md").read_text(encoding="utf-8")
+PLANNER = (PROMPTS / "planner.md").read_text(encoding="utf-8")
 
 
 def new_report_dir(base, wanted):
@@ -53,9 +54,10 @@ class Investigation:
             model = Model(config["model"]["max_output_tokens"])
         self.model = model
         self.signal = self.masker.data(signal)
-        self.calls = {"investigator": Budget(self.limits["tool_calls"]), "doubter": Budget(self.limits["doubter_tool_calls"])}
+        self.calls = {"investigator": Budget(self.limits["tool_calls"]), "doubter": Budget(self.limits["doubter_tool_calls"]),
+                      "planner": Budget(config["remediation"]["tool_calls"])}
         self.triage = self.hypotheses = self.diagnosis = self.rejected = None
-        self.review = self.replayed = None
+        self.review = self.replayed = self.planner = None
         self.replay_note = "not run"
         self.at_limit = False
         self.problems, self.attempts, self.total_attempts, self.cache = [], 0, 0, {}
@@ -277,7 +279,7 @@ class Investigation:
     @staticmethod
     def _safe(text):
         """Stop untrusted text from closing the tag it is wrapped in."""
-        return re.sub(r"</?\s*(evidence|alert|diagnosis)\b", lambda m: m[0].replace("<", "(").replace("/", ""), text, flags=re.I)
+        return re.sub(r"</?\s*(evidence|alert|diagnosis|test)\b", lambda m: m[0].replace("<", "(").replace("/", ""), text, flags=re.I)
 
     def _wrap(self, item):
         return f"<evidence id=\"{item['id']}\" kind=\"{item['kind']}\">\n{self._safe(item['content'])}\n</evidence>"
@@ -285,6 +287,8 @@ class Investigation:
     def _handle(self, who, name, args):
         if who == "doubter" and name == "submit_review":
             return self._file_review(args)
+        if who == "planner" and name == "submit_remediation":
+            return self.planner.submit(args)
         if who == "investigator" and name == "record_triage":
             self.triage = args
             self.trace.write("triage", **args)
@@ -302,7 +306,7 @@ class Investigation:
         key, budget = registry.cache_key(name, args), self.calls[who]
         if key in self.cache:
             seen = self.cache[key]
-            return self._wrap(self.evidence.items[seen]) if who == "doubter" else f"You already ran this. See {seen}."
+            return self._wrap(self.evidence.items[seen]) if who != "investigator" else f"You already ran this. See {seen}."
         if not budget.left:
             return "Tool-call limit reached."
         budget.used += 1
@@ -310,6 +314,23 @@ class Investigation:
         item = registry.call(self.source, self.evidence, name, args)
         self.cache[key] = item["id"]
         return f"{self._wrap(item)}\nTool calls left: {budget.left}"
+
+    # --- recommendation ------------------------------------------------------------------------
+    def _recommend(self, final):
+        """Never changes the diagnosis. Whatever goes wrong here, the diagnosis stands on its own."""
+        why = ("the platform needs no repair" if final["verdict"] == "false_alarm" else
+               "the cause is not established, so no repair is recommended" if final["verdict"] == "inconclusive" else
+               "the diagnosis was disproved by the doubter" if self.review and self.review["outcome"] == "disproved" else
+               "the replay refuted the cause" if self.replay_note == "refuted" else self.out_of_resources())
+        if why:
+            return {"status": "none", "reason": why}
+        try:
+            self.planner = remediation.Planner(self, final)
+            return self.masker.data(self.planner.run(PLANNER, registry.SPECS, notes.REMEDIATION))
+        except Exception as exc:
+            problem = f"{type(exc).__name__}: {self.masker.text(exc)[:300]}"
+            self.trace.write("error", message=f"No recommendation: {problem}")
+            return {"status": "none", "reason": f"the recommendation could not be prepared: {problem}"}
 
     # --- result -----------------------------------------------------------------------------
     def _fallback(self, reason):
@@ -332,8 +353,6 @@ class Investigation:
         final = self.masker.data(final)
         problems = self.problems if self.diagnosis is None else []
         doubter = self.review["outcome"] if self.review else None
-        usage = {**self.model.usage, "tool_calls": self.calls["investigator"].used, "doubter_tool_calls": self.calls["doubter"].used,
-                 "seconds": round(time.monotonic() - self.started, 1), "limits": self.limits}
         result = {
             "id": self.dir.name, "error": error, "signal": self.signal, "triage": self.triage, "diagnosis": final,
             "confidence": confidence.score(final, self.evidence, self.lineage, self.available, problems, doubter, self.replay_note),
@@ -342,19 +361,34 @@ class Investigation:
             "replay": {"outcome": self.replay_note, **(self.replayed or {"comparison": []})},
             "lineage": sorted(self.lineage.edges) if self.lineage else [], "causal_path": self._path(final),
             "missing_evidence": final["missing_evidence"] + [f"{k} was not available" for k, ok in self.available.items() if not ok],
-            "evidence_index": [{k: e[k] for k in ("id", "at", "tool", "args", "kind", "ok")} for e in self.evidence.items.values()],
-            "usage": usage}
-        report.write_json(self.dir / "diagnosis.json", result)
-        (self.dir / "diagnosis.md").write_text(report.markdown(result), encoding="utf-8")
-        report.write_json(self.dir / "usage.json", usage)
-        (self.dir / "live.json").unlink(missing_ok=True)
-        self.trace.write("diagnosis", **final, **{k: result[k] for k in ("confidence", "doubter", "replay", "causal_path", "lineage")},
+            "remediation": {"status": "none", "reason": "not prepared yet"}}
+        self._save(result)  # the diagnosis is safe before the recommendation starts
+        result["remediation"] = self._recommend(final) if not error else {"status": "none", "reason": "the investigation stopped early"}
+        usage = self._save(result)
+        ready = result["remediation"]["status"] == "ready"
+        if ready:
+            try:
+                result["package"] = package.write(self.dir / "approval", result)
+            except Exception as exc:
+                self.trace.write("error", message=f"No approval package: {self.masker.text(exc)[:200]}")
+        self.trace.write("diagnosis", **final, **{k: result[k] for k in ("confidence", "doubter", "replay", "causal_path", "lineage", "remediation")},
+                         package=result.get("package"),
                          evidence_passed=result["evidence_check"]["passed"], missing=result["missing_evidence"], error=error,
                          seconds=usage["seconds"], tool_calls=usage["tool_calls"])
         self.trace.write("status", status="DONE", incident=self.dir.name)
         if self._on_show():  # another investigation may have started since
             set_status(self.reports, "DONE", self.dir.name)
         return result
+
+    def _save(self, result):
+        result["evidence_index"] = [{k: e[k] for k in ("id", "at", "tool", "args", "kind", "ok")} for e in self.evidence.items.values()]
+        result["usage"] = {**self.model.usage, "tool_calls": self.calls["investigator"].used, "doubter_tool_calls": self.calls["doubter"].used,
+                           "planner_tool_calls": self.calls["planner"].used, "seconds": round(time.monotonic() - self.started, 1), "limits": self.limits}
+        report.write_json(self.dir / "diagnosis.json", result)
+        (self.dir / "diagnosis.md").write_text(report.markdown(result), encoding="utf-8")
+        report.write_json(self.dir / "usage.json", result["usage"])
+        (self.dir / "live.json").unlink(missing_ok=True)
+        return result["usage"]
 
     def _on_show(self):
         try:

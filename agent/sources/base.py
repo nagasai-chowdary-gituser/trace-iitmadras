@@ -48,6 +48,14 @@ class Source:
     def replay_plan(self, change_ref, as_of=None):
         return None
 
+    def base(self):
+        """The state of the code that a recommendation is written for, or None."""
+        return None
+
+    def raw_file(self, path, base=None):
+        """The unmasked content, only for checking and diffing in code. None if there is no such file."""
+        return None
+
     def notes(self):
         """Anything the investigator should know about how this source works."""
         return ""

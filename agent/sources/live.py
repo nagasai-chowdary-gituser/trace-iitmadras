@@ -189,6 +189,11 @@ class LiveSource(FileTree, Source):
         plan["statements"] = [s for s, at in zip(plan["statements"], times) if at <= as_of]
         return {**plan, "state": state}
 
+    def trial_plan(self, change_ref, base):
+        """How the sandbox rebuilds today's platform, with the bad change marked if it is known."""
+        plan = self._undo(change_ref) or {"statements": [{"at": show(at), "statement": text} for at, _, text in self._database_changes()]}
+        return {**plan, "state": base}
+
     def _undo(self, change_ref):
         statements = [{"at": show(at), "statement": text} for at, _, text in self._database_changes()]
         word = COMMIT.search(change_ref or "")

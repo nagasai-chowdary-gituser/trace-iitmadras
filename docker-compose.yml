@@ -114,10 +114,12 @@ services:
     init: true
     read_only: true
     cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
     volumes:
       - company_logs:/company/logs:ro
       - ./reports:/reports:ro
+      - ./decisions:/decisions        # what people decided; the agent has no access to it
     ports: ["127.0.0.1:3000:3000"]
     networks: [console]
 

@@ -3,6 +3,7 @@
 Used only inside the sandbox container. It has its own Postgres, starts from an empty database, creates its own
 orders and never connects to the real platform. Reads a plan from standard input:
 {"undo": {"commit": "..."} or {"statement": index}, "statements": [{"statement": "..."}], "state": commit to start from}
+With "fix" in the plan, a proposed fix and its rollback are tried instead: see trial.py.
 """
 import json
 import os
@@ -100,14 +101,31 @@ def variant(name, title, plan, undo):
     return json.loads(child("measure"))
 
 
+def wait_for_provider():
+    """The stand-in provider needs a moment after the sandbox starts."""
+    for attempt in range(40):
+        try:
+            return urllib.request.urlopen("http://127.0.0.1:4100/docs", timeout=5).close()
+        except OSError:
+            if attempt == 39:
+                raise
+            time.sleep(0.5)
+
+
 def main():
     if sys.argv[1:2] == ["prepare"]:
         return prepare(json.load(sys.stdin), int(sys.argv[2]))
     if sys.argv[1:2] == ["measure"]:
         return measure()
+    if sys.argv[1:2] == ["trial"]:
+        from company_platform.trial import child_main
+        return child_main(sys.argv[2])
     try:
         plan = json.load(sys.stdin)
-        urllib.request.urlopen("http://127.0.0.1:4100/docs", timeout=5).close()
+        wait_for_provider()
+        if "fix" in plan:
+            from company_platform.trial import trial
+            return trial(plan)
         before = variant("with", "With the change", plan, None)
         after = variant("without", "Without the change", plan, plan["undo"])
         emit("result", before=before, after=after)

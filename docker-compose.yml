@@ -43,7 +43,7 @@ services:
       context: .
       dockerfile: agent/Dockerfile
     init: true
-    restart: on-failure
+    restart: "no"  # starting Docker must never start paid investigations by itself
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

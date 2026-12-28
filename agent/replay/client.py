@@ -63,3 +63,82 @@ def judge(before, after, focus):
             line(f"{column}: middle value", before["middles"][column], after["middles"][column], True, True)
     outcome = "not reproduced" if not seen else "confirmed" if set(seen) == set(fixed) and not broke else "refuted" if not fixed else "partly confirmed"
     return {"outcome": outcome, "comparison": rows}
+
+
+def judge_fix(result, focus=None):
+    """Did the proposed fix work in the copy, and can it be undone? Decided in code, from measurements only.
+
+    works: every problem seen in the copy is gone, nothing new broke and no damaged data is left.
+    partly works: some of it is still there. does not work: all of it is. causes a new problem: something else broke.
+    not reproduced: the copy never showed the problem, so the test proves nothing.
+    """
+    healthy, broken, fixed = result.get("healthy") or {}, result["broken"], result["fixed"]
+    rows, open_, cured, new, left = [], [], [], [], []
+
+    def about(name):
+        return not focus or any(name == f or name.startswith(f + ".") for f in focus)
+
+    def line(what, was, bad, now, still, name):
+        before = "" if was is None else was
+        if bad and about(name):
+            rows.append({"what": what, "healthy": before, "problem": bad if isinstance(bad, str) else str(bad), "fixed": str(now), "ok": not still})
+            (open_ if still else cured).append(what)
+        elif still and not bad:
+            rows.append({"what": what, "healthy": before, "problem": "no problem", "fixed": str(now), "ok": False})
+            new.append(what)
+
+    def runs(j):
+        return f"{j['failed']} of {j['runs']} runs failed" + (f" ({j['error']})" if j["error"] and j["failed"] else "")
+
+    crashed = {"runs": 1, "failed": 1, "rows": 0, "last_failed": True, "error": "crashed before it recorded a run"}
+    for job in sorted(set(healthy.get("jobs", {})) | set(broken["jobs"]) | set(fixed["jobs"])):
+        h, b, f = healthy.get("jobs", {}).get(job), broken["jobs"].get(job, crashed), fixed["jobs"].get(job, crashed)
+        if h and h["last_failed"] and f["last_failed"]:
+            continue  # it already failed before this change, so it is another problem
+        line(f"{job}: runs", runs(h) if h else None, runs(b) if b["failed"] else "", runs(f), f["last_failed"], job)
+        if h and h["rows"] >= 5 and not b["last_failed"] and not f["last_failed"]:
+            usual = h["rows"]
+            bad = b["rows"] <= usual * 0.5 or b["rows"] > usual * 3
+            line(f"{job}: rows in the last run", usual, str(b["rows"]) if bad else "", f["rows"], f["rows"] <= usual * 0.5 or f["rows"] > usual * 3, job)
+
+    def percent(value):
+        return "no such column" if value is None else f"{value:.0%}"
+
+    for column in sorted(set(broken["new_empty"]) | set(fixed["new_empty"])):
+        usual = (healthy.get("new_empty") or {}).get(column) or 0
+        b, f, kept = broken["new_empty"].get(column), fixed["new_empty"].get(column), fixed["stored_empty"].get(column)
+        bad = b is not None and b >= usual + 0.2
+        still = f is not None and f >= usual + 0.05 if bad else f is not None and f >= usual + 0.2 and column in broken["new_empty"]
+        line(f"{column}: empty values in new rows", percent(usual) if healthy else None, percent(b) if bad else "", percent(f), still, column)
+        if bad and about(column) and kept is not None and kept >= usual + 0.05:
+            left.append(f"{column}: {kept:.0%} of all stored rows are still empty")
+    for column in sorted(set(healthy.get("middles", {})) & set(broken["middles"]) & set(fixed["middles"])):
+        by_run = [abs(v) for v in healthy.get("middle_by_run", {}).get(column, []) if v]
+        if by_run and max(by_run) > 1.3 * min(by_run):
+            continue  # it moves from run to run even when all is well, for example a running total
+        usual, b, f, kept = healthy["middles"][column][0], broken["middles"][column][0], *fixed["middles"][column]
+
+        def odd(value):
+            return bool(usual and value is not None and (min(abs(usual), abs(value)) * 3 < max(abs(usual), abs(value)) or usual * value < 0))
+        line(f"{column}: middle value of new rows", usual, str(b) if odd(b) else "", f, odd(f), column)
+        if odd(b) and about(column) and odd(kept):
+            left.append(f"{column}: the middle value of all stored rows is still {kept}")
+    for table, n in result.get("lost_rows", {}).items():
+        line(f"{table}: rows lost by the change", 0, str(n["lost"]), max(0, n["lost"] - n["restored"]), n["restored"] < 0.95 * n["lost"], table)
+
+    checks = [{"before": b, "after": a, "passed": a.lower() in ("true", "t")} for b, a in
+              zip(result.get("checks_before", []), result.get("checks_after", []))]
+    seen = open_ + cured
+    if new:
+        outcome = "causes a new problem"
+    elif not seen:
+        outcome = "not reproduced"
+    elif not cured:
+        outcome = "does not work"
+    else:
+        outcome = "partly works" if open_ or left else "works"
+    undone = result["rollback"]
+    missing = undone["not_restored"] + [x for x in undone.get("later", []) if x not in undone["not_restored"]]
+    return {"outcome": outcome, "comparison": rows, "left_behind": left, "new_problems": new, "checks": checks,
+            "rollback": {"outcome": "not fully restored" if missing else "restored, except stored data" if undone["data_not_restored"] else "restored",
+                         "not_restored": missing, "data_not_restored": undone["data_not_restored"]}}

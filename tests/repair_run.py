@@ -1,7 +1,9 @@
 """Free rehearsal of the whole flow on the real platform and sandbox. A script stands in for the AI, so it costs nothing.
 
 It proves the machinery, not the agent's judgement: evidence checks, replay, fix test, correction, rollback and package.
-Runs inside the agent image. The report folder must not be the real one. See the README.
+Runs inside the agent image. The report folder must not be the real one. From the project folder:
+
+    docker compose run --rm --no-deps -T -e OPENAI_API_KEY=none -v <empty folder>:/reports -v <project>/tests:/app/tests:ro agent python /app/tests/repair_run.py <time of the alert>
 """
 import json
 import re

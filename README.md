@@ -2,9 +2,9 @@
 
 # Self-Healing Platform
 
-### It wakes up when a data platform breaks, finds the root cause, and proves it.
+### It wakes up when a data platform breaks, proves the root cause, tests a repair on a private copy, and waits for your approval.
 
-IITM FedEx SMART Center Hackathon, Level 1: detection and root cause diagnosis
+IITM FedEx SMART Center Hackathon, Levels 1 and 2: detection, root cause diagnosis, recommended repair and human approval
 
 **[Design document](docs/DESIGN.md)** &nbsp;|&nbsp; **[Approval packages](approval-packages/README.md)** &nbsp;|&nbsp; **[Reasoning traces](reasoning-traces/README.md)** &nbsp;|&nbsp; **[Usage declaration](docs/USAGE-DECLARATION.md)** &nbsp;|&nbsp; **[Presentation](docs/presentation.pdf)**
 
@@ -18,7 +18,7 @@ IITM FedEx SMART Center Hackathon, Level 1: detection and root cause diagnosis
 
 An alarm tells you that something is broken. This agent tells you **why**, and shows the proof.
 
-A small logistics company runs a live data platform. When something breaks, a watcher notices the symptom and wakes an AI agent. The agent investigates with read-only access, finds the root cause, and proves it with evidence that code has checked. Nobody has to press a button. It suggests a fix and never applies one.
+A small logistics company runs a live data platform. When something breaks, a watcher notices the symptom and wakes an AI agent. The agent investigates with read-only access, finds the root cause, and proves it with evidence that code has checked. Nobody has to press a button. It then prepares a repair, tries it and its rollback on a private copy, and stops. A person decides. **Nothing is ever applied by the agent.**
 
 We made the test incidents ourselves, and an earlier run scored 9 of 11 before we fixed the problems it showed. See [Results](#results).
 
@@ -43,6 +43,22 @@ An AI can sound sure and still be wrong, so an answer has to pass three tests:
 1. **Code checks every quote.** Each claim must quote real evidence, word for word.
 2. **A second AI attacks the answer** and tries to disprove it.
 3. **A sandbox replays the change.** One private copy runs with it, and one without it.
+
+## From cause to approval
+
+After the cause is proven, the agent prepares a recommendation and stops at the approval gate.
+
+| Part of the recommendation | What it holds | Who checks it |
+|---|---|---|
+| Changes | Exact file edits and database statements, in order, each with its way back | Code: the text to change must exist exactly once, edited files must still be valid, every statement needs an undo or a reason why there is none |
+| Impact | Affected components, what people notice, what happens to stored data | Code adds everything downstream from the lineage |
+| Risks | What could go wrong because of the repair, and how to reduce it | Code rates the risk low, medium or high from facts, such as "changes stored rows" or "cannot be undone" |
+| Validation | Checks for after the repair, with queries that return true when the platform is healthy | The sandbox runs the queries before and after the fix |
+| Rollback | When to go back, the steps, and what does not come back | The sandbox carries it out and compares files, structure, access rights and stored rows |
+
+**The sandbox tests the repair itself.** One private copy goes through the whole story: healthy, the same mistake, the fix, the rollback, the fix again. Code decides whether the fix works, partly works, does not work or causes a new problem. If it fails, the agent gets one chance to correct it. If the copy never shows the problem, the result is "not reproduced", never "works".
+
+**The gate.** The console shows WAITING FOR APPROVAL with three buttons: Approve, Ask for more and Reject. A decision needs a name, and a reason if any check did not pass. It is stored in `decisions/`, with a fingerprint of the exact package files. If a file changes, the approval no longer counts. The agent has no access to that folder, so it can neither approve its own work nor act on an approval. Asking for more records the question and keeps the package open; it does not start the agent again. After an approval, a person carries out the changes with the prepared files.
 
 ## Start
 
@@ -78,7 +94,9 @@ More pictures are in `docs/screenshots`. All pages work offline. Only the agent 
 3. Wait about a minute, so the watcher has seen healthy runs.
 4. Press one of the four faults. Do nothing else.
 5. The console changes to INVESTIGATING by itself, usually within 15 seconds. Watch the hypotheses, the evidence, the doubter and the replay arrive live.
-6. After one to three minutes it shows DONE. Click any evidence ID, such as E10, to see the exact source with the quoted words marked.
+6. When the cause is proven, the agent prepares the repair and tries it in the sandbox. Watch the steps arrive.
+7. It stops at **WAITING FOR APPROVAL**. Click any evidence ID, such as E10, to see the exact source with the quoted words marked. Press **Read the repair** for the changes, the test, impact, risks, validation and rollback.
+8. Press **Approve**, **Ask for more** or **Reject**. The company page shows that nothing changed: the platform is still broken until a person repairs it. A false alarm has no repair and ends at DONE.
 
 | Fault | What happens | Where it shows |
 |---|---|---|
@@ -124,6 +142,9 @@ Every investigation writes a folder in `reports/`:
 | `diagnosis.json` | The same for programs |
 | `trace.jsonl` | Every step in order: hypotheses, tool calls, evidence, objections, replay |
 | `usage.json` | Model, tokens, tool calls, time and limits |
+| `approval/package.md` | The approval package for people |
+| `approval/package.json` | The same for programs |
+| `approval/fix.patch`, `fix.sql`, `rollback.patch`, `rollback.sql` | The exact changes and the way back, for the person who carries them out. Only those that apply |
 
 ## How it works in detail
 
@@ -135,6 +156,9 @@ Every investigation writes a folder in `reports/`:
 4. **Doubter.** A second AI role with its own budget of 10 tool calls tries to disprove the diagnosis. If it succeeds, the investigation opens again.
 5. **Replay.** An isolated copy of the platform runs with the suspected change and without it. The report shows both results. This is only possible for the live platform, not for bundles.
 6. **Confidence.** Code adds up points from the evidence. The model is never asked for a number.
+7. **Planner.** A third AI role writes the recommendation, with a budget of 8 tool calls. It runs only for a real incident whose cause was not disproved. Whatever happens here cannot change the diagnosis.
+8. **Fix test.** The sandbox tries the fix and the rollback, and code judges the result.
+9. **Approval gate.** The agent stops. The console records what a person decides.
 
 | Confidence factor | Most points |
 |---|---|
@@ -156,8 +180,10 @@ Missing sources take points away. The limit is 95%, or 40% if the doubter dispro
 - The SQL and code pages accept changes only from their own page on this computer. Another website open in the same browser is refused. Do not put port 4000 on a public address: whoever can open it can run SQL and code in the demo company.
 - `agent/` imports nothing from `company_platform/` or `fault_injector/`. Its only link is `agent/config/agent.yaml`.
 - Secrets and personal data are masked before anything reaches the model, a report or the console.
+- The agent proposes changes as text. It has no code that applies them. Proposed SQL and code run only in the sandbox.
+- Only the console can write decisions, and it has no connection to the platform. Requests from other websites are refused.
 - Logs, commits, tickets and data are treated as untrusted. `bundle-05` contains planted instructions to test this.
-- Each incident has limits: 40 tool calls, 10 more for the doubter, 600,000 tokens and 10 minutes. At a limit the agent reports what it has, or says that it is inconclusive.
+- Each incident has limits: 40 tool calls, 10 more for the doubter, 8 more for the planner, 600,000 tokens and 10 minutes. At a limit the agent reports what it has, or says that it is inconclusive.
 
 ## Tests
 
@@ -166,13 +192,15 @@ docker compose --profile test build
 docker compose run --rm tests
 ```
 
-The tests use no API calls. They cover read-only access, folder separation, masking, prompt injection in a log, false alarms, missing bundle files, the tool limit, the evidence and timeline checks, and the watcher.
+The tests use no API calls. They cover read-only access, folder separation, masking, prompt injection in a log, false alarms, missing bundle files, the tool limit, the evidence and timeline checks, the watcher, every required part of the recommendation, the risk rating, and the approval gate.
+
+`python tests/fix_trials.py` gives the sandbox nine good and bad repairs written by hand and checks that code judges each one correctly. It needs the sandbox image, takes about a minute and uses no AI.
 
 `python tests/healthy_run.py 30` leaves the healthy platform alone for 30 minutes and reports every false alert.
 
 `python tests/workbench_check.py` checks the SQL and code pages, including what they must refuse. Stop the agent first with `docker compose stop agent`.
 
-`python tests/real_mistakes.py` makes four mistakes through those pages and prints the agent's answers. It uses the real model.
+`python tests/real_mistakes.py` makes four mistakes through those pages and prints the agent's answers and repairs. It uses the real model, and stops the agent if a token limit is passed.
 
 The blind test uses the real model and the running platform. It needs Python 3.9 or later on the host:
 
@@ -226,7 +254,7 @@ The blind test ran before the watcher got its checks for lost rows, lost tables 
 | `.env` | API key, model, reasoning effort, database passwords |
 | `demo.env` | The 15-second interval |
 | `agent/config/agent.yaml` | Where the platform is, watcher thresholds, limits |
-| `agent/prompts/` | The full prompts of the investigator and the doubter |
+| `agent/prompts/` | The full prompts of the investigator, the doubter and the planner |
 
 To use the agent on another platform, change `agent/config/agent.yaml` and the mounts in `docker-compose.yml`.
 
@@ -236,11 +264,16 @@ To use the agent on another platform, change `agent/config/agent.yaml` and the m
 
 **Seeds.** The example bundles use fixed seeds (202 and 303), so they are always identical. The live company is random on purpose: orders, amounts and commit IDs differ after each reset. Model answers also vary between runs.
 
+**Starting Docker does not start the agent.** Its container has no automatic restart, so nothing can call the paid API by itself.
+
 **Folders.** `company_platform/` is the company, `fault_injector/` breaks it, `agent/` is the watcher and investigator, `console/` is the incident console, `ui/` holds the shared fonts and styles, `tests/` holds the tests, `tools/` builds the approval packages and readable traces.
 
 ## Limitations
 
-- It diagnoses and suggests. Repair is not part of Level 1.
+- It recommends and stops. It never applies a repair, not even after an approval.
+- The gate has no login. The name on a decision is what the person typed, not a verified identity.
+- "Ask for more" records a question. The agent does not answer it.
+- A repair is tested on a small copy with new data. A pass there does not prove that it is right for all the real data. Manual steps, such as calling a supplier, cannot be tested, and for bundles there is no sandbox.
 - The replay needs a platform that can start a copy of itself. It is not available for bundles, so their confidence is lower, usually 25% to 60% even when the answer is right.
 - The replay runs only two short cycles on new, small data. It can miss faults that depend on data volume or on a long time.
 - The watcher only sees the kinds of symptom listed above. Wrong values that look normal, such as a price that is 5% too high, do not wake the agent.

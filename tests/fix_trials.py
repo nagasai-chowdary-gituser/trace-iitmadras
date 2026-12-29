@@ -52,7 +52,7 @@ for i in $(seq 40); do sleep 0.5; python3 -c "import urllib.request;urllib.reque
 cat /dev/stdin <&3 | sed "s/HEAD/$(git -C /work/src rev-parse HEAD)/g" | SOURCE_REPO=/work/src python3 -m company_platform.replica
 """
     done = subprocess.run(["docker", "run", "--rm", "-i", "--network", "none", "--tmpfs", "/tmp", "--tmpfs", "/work:mode=1777",
-                           *(x for k, v in {"DB_HOST": "127.0.0.1", "DB_NAME": "replica", "DB_ADMIN_USER": "replica_admin", "DB_ADMIN_PASSWORD": "x", "DB_SERVICE_PASSWORD": "x",
+                           *(x for k, v in {"DB_HOST": "127.0.0.1", "DB_NAME": "replica", "DB_ADMIN_USER": "platform_admin", "DB_ADMIN_PASSWORD": "x", "DB_SERVICE_PASSWORD": "x",
                                             "AGENT_DB_PASSWORD": "x", "REPLICA_COMMAND": "true", "HOME": "/tmp",
                                             "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}.items() for x in ("-e", f"{k}={v}")),
                            IMAGE, "bash", "-c", "exec 3<&0; " + script], input=json.dumps(plan | {"state": "HEAD"}), capture_output=True, text=True, timeout=200)

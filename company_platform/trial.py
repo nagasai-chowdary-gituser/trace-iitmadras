@@ -16,10 +16,15 @@ from company_platform.replica import CYCLES, PAUSE, SOURCE, WORK, emit, prepare
 
 # --- steps that run in a child process whose environment points at the copy -----------------------------------
 def run_statements(items):
+    """How many rows each statement changed, or None where that means nothing."""
     from company_platform.settings import admin_conn
+    counts = []
     for text in items:
         with admin_conn(autocommit=True) as conn:
-            conn.execute(text, prepare=False)
+            done = conn.execute(text, prepare=False)
+            writes = (done.statusmessage or "").split(" ")[0] in ("INSERT", "UPDATE", "DELETE", "MERGE", "SELECT")
+            counts.append(done.rowcount if writes else None)
+    return counts
 
 
 def run_checks(queries):
@@ -209,8 +214,9 @@ class Copy:
 
     def apply(self):
         self.edit(back=False)
-        self.child("statements", [s["statement"] for s in self.fix["statements"]])
+        counts = self.child("statements", [s["statement"] for s in self.fix["statements"]])
         self.child("migrate")
+        return counts
 
     def roll_back(self):
         self.child("statements", [s["rollback"] for s in reversed(self.fix["statements"]) if s.get("rollback")])
@@ -241,7 +247,7 @@ def trial(plan):
     out["checks_before"] = copy.child("checks", plan.get("checks", []))
     before = copy.child("picture")
     waiting = copy.child("rows")
-    copy.apply()
+    out["rows_changed"] = copy.apply()
     emit("step", message="Applied the proposed fix in the copy")
     copy.roll_back()
     after = copy.child("picture")

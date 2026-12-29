@@ -6,13 +6,13 @@
 
 IITM FedEx SMART Center Hackathon, Levels 1 and 2: detection, root cause diagnosis, recommended repair and human approval
 
-**[Design document](docs/DESIGN.md)** &nbsp;|&nbsp; **[Approval packages](approval-packages/README.md)** &nbsp;|&nbsp; **[Reasoning traces](reasoning-traces/README.md)** &nbsp;|&nbsp; **[Usage declaration](docs/USAGE-DECLARATION.md)** &nbsp;|&nbsp; **[Presentation](docs/presentation.pdf)**
+**[Design document](docs/DESIGN.md)** &nbsp;|&nbsp; **[Approval packages](approval-packages/level-2/README.md)** &nbsp;|&nbsp; **[Reasoning traces](reasoning-traces/level-2/README.md)** &nbsp;|&nbsp; **[Usage declaration](docs/USAGE-DECLARATION.md)** &nbsp;|&nbsp; **[Presentation](docs/presentation.pdf)**
 
 ![The agent investigating a live incident](docs/screenshots/console-investigating.png)
 
-| 15 of 15 | About 2 minutes | 0 | Read-only |
+| 4 of 4 | About 3 minutes | 9 of 9 | Read-only |
 |:---:|:---:|:---:|:---:|
-| correct in the final tests | from alert to proven cause | false alerts in 30 healthy minutes | it cannot change the platform |
+| live mistakes: cause found, repair works on a private copy | from alert to a tested repair | good and bad repairs judged correctly by code | it cannot change the platform |
 
 </div>
 
@@ -20,7 +20,7 @@ An alarm tells you that something is broken. This agent tells you **why**, and s
 
 A small logistics company runs a live data platform. When something breaks, a watcher notices the symptom and wakes an AI agent. The agent investigates with read-only access, finds the root cause, and proves it with evidence that code has checked. Nobody has to press a button. It then prepares a repair, tries it and its rollback on a private copy, and stops. A person decides. **Nothing is ever applied by the agent.**
 
-We made the test incidents ourselves, and an earlier run scored 9 of 11 before we fixed the problems it showed. See [Results](#results).
+We made the test incidents ourselves, and we show the runs that went wrong as well. See [Results](#results).
 
 ## Where to look
 
@@ -30,7 +30,9 @@ We made the test incidents ourselves, and an earlier run scored 9 of 11 before w
 | A mistake that causes no error at all | [An insurance premium 100 times too high](reasoning-traces/code-wrong-premium/reasoning.md) |
 | The agent saying that nothing is broken | [A regional holiday](reasoning-traces/fault-holiday-false-alarm/reasoning.md) |
 | The agent admitting that it does not know | [Printing stopped, cause not in the files](reasoning-traces/bundle-04/reasoning.md) |
-| What a person receives before approving a fix | [An approval package](approval-packages/sql-renamed-column.md) |
+| What a person receives before approving a repair | [Premiums 100 times too high: code fix and data repair](approval-packages/level-2/code-wrong-premium/package.md) |
+| A repair for a change that left no commit | [A column renamed directly in the database](approval-packages/level-2/sql-renamed-column/package.md) |
+| A repair that failed its test, and says so | [Emptied amounts, first version](approval-packages/level-2/sql-emptied-amounts-first-version/package.md) |
 | How it is built, and why | [Design document](docs/DESIGN.md) |
 | Models, tokens, cost, data and licences | [Usage declaration](docs/USAGE-DECLARATION.md) |
 
@@ -46,6 +48,8 @@ An AI can sound sure and still be wrong, so an answer has to pass three tests:
 
 ## From cause to approval
 
+![The approval gate on the incident console](docs/screenshots/console-approval.png)
+
 After the cause is proven, the agent prepares a recommendation and stops at the approval gate.
 
 | Part of the recommendation | What it holds | Who checks it |
@@ -57,6 +61,8 @@ After the cause is proven, the agent prepares a recommendation and stops at the 
 | Rollback | When to go back, the steps, and what does not come back | The sandbox carries it out and compares files, structure, access rights and stored rows |
 
 **The sandbox tests the repair itself.** One private copy goes through the whole story: healthy, the same mistake, the fix, the rollback, the fix again. Code decides whether the fix works, partly works, does not work or causes a new problem. If it fails, the agent gets one chance to correct it. If the copy never shows the problem, the result is "not reproduced", never "works".
+
+![The repair with its sandbox test, impact and risks](docs/screenshots/console-fix-test.png)
 
 **The gate.** The console shows WAITING FOR APPROVAL with three buttons: Approve, Ask for more and Reject. A decision needs a name, and a reason if any check did not pass. It is stored in `decisions/`, with a fingerprint of the exact package files. If a file changes, the approval no longer counts. The agent has no access to that folder, so it can neither approve its own work nor act on an approval. Asking for more records the question and keeps the package open; it does not start the agent again. After an approval, a person carries out the changes with the prepared files.
 
@@ -212,6 +218,27 @@ It resets the company before each fault, waits for the agent, and compares the a
 
 ## Results
 
+### Level 2: from alert to approval gate
+
+29 December 2026, real model, mistakes made through the SQL and code pages with `tests/real_mistakes.py`. **4 of 4 causes correct, and 4 of 4 final repairs worked on the private copy, with a full rollback.** Each links to the package the agent wrote.
+
+| Mistake | Cause | Confidence | Repair on the copy | Rollback on the copy | Checks passed | Time |
+|---|---|---|---|---|---|---|
+| [SQL: rename `payments.amount`](approval-packages/level-2/sql-renamed-column/package.md) | correct | 80% | works | restored | 8 of 8 | 175 s |
+| [SQL: empty 4,949 payment amounts](approval-packages/level-2/sql-emptied-amounts/package.md) | correct | 74% | works | restored | 6 of 8 | 191 s |
+| [Commit: a misspelled field](approval-packages/level-2/code-misspelled-field/package.md) | correct | 95% | works | restored | 8 of 8 | 169 s |
+| [Commit: premium rate times 100](approval-packages/level-2/code-wrong-premium/package.md) | correct | 94% | works | restored | 8 of 8 | 187 s |
+
+**What went wrong on the way.** The first run of the second mistake found the right cause, but [its repair](approval-packages/level-2/sql-emptied-amounts-first-version/package.md) only partly worked on the copy and could not be fully rolled back. The package said so and passed 3 of 8 checks. The repair used exact row counts and times from the incident, which do not exist in a copy, and added an access change that nobody needed. We changed the planner's general instructions, gave the sandbox's administrator the same name as the platform's, and ran that mistake again. The first mistake was run before this change and not repeated. Two more runs stopped early because the API key had reached its spending limit; they gave no diagnosis and were run again.
+
+The second mistake passes 6 of 8 checks because the Level 1 replay starts with empty tables and cannot show a change to old rows, which also lowers the confidence. The newer repair test starts with data, so it did show the problem and its cure.
+
+Each case has one final run. That shows that it works, not how often.
+
+`tests/fix_trials.py`: **9 of 9** hand-written repairs judged correctly, among them a wrong value, forgotten damaged rows, a rollback that does not roll back, and a fix that breaks another job.
+
+### Level 1: finding the cause
+
 From 23 December 2026, on a fresh clone with new volumes. **11 of 11 correct, no wrong answers.** The letters are the four faults in the order of the demo table. In `a-then-b`, the second fault starts while the first is being investigated.
 
 | Incident | Expected cause | Agent's answer | Result | Confidence | Time | Tool calls, agent + doubter | Replay |
@@ -260,7 +287,7 @@ To use the agent on another platform, change `agent/config/agent.yaml` and the m
 
 **Model.** `gpt-6.1-terra` through the OpenAI Responses API, set with `OPENAI_MODEL`. `usage.json` records the model that actually answered. Response storage is turned off. To use another service that speaks the same API, set `OPENAI_BASE_URL` and that service's model name in `.env`. Such a service sees the masked evidence and has its own storage rules.
 
-**Cost.** Going by OpenAI's prices in December 2026 and our token counts, one live investigation costs about 6 to 7 US cents, and the full blind test about 60 cents. Watching costs nothing, because the watcher uses no AI. To make sure nothing can call the API, run `docker compose stop agent`.
+**Cost.** Going by OpenAI's prices in December 2026 and our token counts, one live investigation without a repair costs about 6 to 7 US cents, and the full blind test about 60 cents. With the repair, a run used 124,000 to 162,000 tokens, about 8 to 10 cents. Watching costs nothing, because the watcher uses no AI. To make sure nothing can call the API, run `docker compose stop agent`.
 
 **Seeds.** The example bundles use fixed seeds (202 and 303), so they are always identical. The live company is random on purpose: orders, amounts and commit IDs differ after each reset. Model answers also vary between runs.
 
@@ -283,7 +310,7 @@ To use the agent on another platform, change `agent/config/agent.yaml` and the m
 - Masking uses patterns and column names. An unusual kind of personal data in free text could be missed. The database also blocks the known personal columns.
 - The history before the first live run (120 runs) is generated when the platform is built, so that normal ranges exist from the start.
 - The example bundles and the four faults were made by us. Results on them do not prove the same accuracy on other incidents.
-- Model answers vary between runs. An investigation needs the internet and costs API tokens, roughly 60,000 to 150,000 each and most of them cached input.
+- Model answers vary between runs. An investigation needs the internet and costs API tokens, roughly 60,000 to 165,000 each and most of them cached input.
 - The pages have no login and listen only on this computer (127.0.0.1).
 
 ## Licences and AI use

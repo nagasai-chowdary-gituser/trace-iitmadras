@@ -1,0 +1,2 @@
+UPDATE public.shipments AS s SET premium = b.premium FROM public.shipments_premium_repair_backup AS b WHERE s.shipment_id = b.shipment_id AND s.insured_value = b.insured_value AND s.premium = (floor(b.insured_value * 0.012 * 100) + CASE WHEN b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) > 0.5 OR (b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) = 0.5 AND mod(abs(floor(b.insured_value * 0.012 * 100)), 2) = 1) THEN 1 ELSE 0 END) / 100;
+DROP TABLE public.shipments_premium_repair_backup;

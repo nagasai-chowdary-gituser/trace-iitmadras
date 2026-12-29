@@ -1,5 +1,7 @@
 # Approval packages
 
+**Level 2, with tested repairs, is in [level-2](level-2/README.md).** This page is Level 1.
+
 The agent never applies a fix. For each incident it hands a person what they need to decide: the cause, the proof, the proposed fix, the risks, and what is still unknown.
 
 `tools/make_packages.py` builds these files from the agent's recorded reports, without AI. The decision row at the end of each file is empty on purpose: no fix has been approved or applied.

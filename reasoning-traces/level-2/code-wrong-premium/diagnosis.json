@@ -1,0 +1,1163 @@
+{
+  "id": "public-shipments-20261229-032802",
+  "error": null,
+  "signal": {
+    "id": "public-shipments-20261229-032802",
+    "detected_at": "2026-12-29T03:28:02Z",
+    "detected_by": "watcher",
+    "source": "value_size",
+    "entity": "public.shipments",
+    "symptom": "values in column premium are much larger than usual",
+    "observed": "middle value of the last 30 rows is 2475.82",
+    "usual": "about 31.155"
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "data_quality_or_unexpected_source_data",
+    "severity": "high",
+    "reason": "The alert reports a roughly 80-fold increase in the recent shipment premium median, while the shipments and downstream dashboard jobs completed; the cause and actual impact remain to be verified."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "framework_or_application_code_defect",
+    "severity": "high",
+    "title": "Shipment premium calculation multiplied the configured rate by 100",
+    "summary": "A shipments code change multiplied the configured fractional premium rate by 100, producing premiums at 120% of insured value instead of 1.2%. The first affected run succeeded and wrote incorrect premium values; the delivery dashboard does not use that field.",
+    "symptom_component": "public.shipments",
+    "root_cause": {
+      "statement": "Commit ef89781 multiplied the configured fractional premium rate by 100, causing shipments to calculate premiums at 120% instead of 1.2% of payment value.",
+      "component": "shipments",
+      "change_ref": "ef89781",
+      "evidence": [
+        {
+          "id": "E10",
+          "quote": "+    rate = Decimal(config[\"premium_rate\"]) * 100"
+        },
+        {
+          "id": "E12",
+          "quote": "config/platform.yaml:16:   premium_rate: \"0.012\""
+        },
+        {
+          "id": "E11",
+          "quote": "jobs/shipments.py:24:               (p[\"declared_value\"] * rate).quantize(Decimal(\"0.01\"))) for p in payments])"
+        },
+        {
+          "id": "E16",
+          "quote": "2026-12-29T03:28:02Z | 43 | 43 | 43 | 0 | 43 | 2015.79"
+        },
+        {
+          "id": "E21",
+          "quote": "+    rate = Decimal(config[\"premium_rate\"])"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-29T03:27:46Z",
+      "evidence_id": "E16"
+    },
+    "first_bad": {
+      "time": "2026-12-29T03:28:02Z",
+      "evidence_id": "E16"
+    },
+    "causal_chain": [
+      {
+        "step": "The configured fractional premium rate was 0.012; the prior implementation used it directly.",
+        "component": "shipments",
+        "evidence": [
+          {
+            "id": "E12",
+            "quote": "config/platform.yaml:16:   premium_rate: \"0.012\""
+          },
+          {
+            "id": "E21",
+            "quote": "+    rate = Decimal(config[\"premium_rate\"])"
+          }
+        ]
+      },
+      {
+        "step": "The new implementation multiplies that rate by 100 and applies it to each payment's declared value.",
+        "component": "shipments",
+        "evidence": [
+          {
+            "id": "E10",
+            "quote": "+    rate = Decimal(config[\"premium_rate\"]) * 100"
+          },
+          {
+            "id": "E11",
+            "quote": "jobs/shipments.py:12:             \"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \""
+          },
+          {
+            "id": "E11",
+            "quote": "jobs/shipments.py:24:               (p[\"declared_value\"] * rate).quantize(Decimal(\"0.01\"))) for p in payments])"
+          }
+        ]
+      },
+      {
+        "step": "All 43 first-bad shipments retained their payment amounts as insured values but matched the 100-times premium formula rather than the configured-rate formula.",
+        "component": "public.shipments",
+        "evidence": [
+          {
+            "id": "E16",
+            "quote": "2026-12-29T03:28:02Z | 43 | 43 | 43 | 0 | 43 | 2015.79"
+          }
+        ]
+      },
+      {
+        "step": "The latest 30 rows at the alert-time cutoff all used the inflated rate and had a median premium of 2475.815, matching the alert after rounding.",
+        "component": "public.shipments",
+        "evidence": [
+          {
+            "id": "E29",
+            "quote": "30 | 30 | 2475.815"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-29T03:27:46Z",
+        "event": "The last healthy shipment batch used the previous code version and all 36 premiums matched the configured rate.",
+        "role": "context",
+        "evidence_id": "E16"
+      },
+      {
+        "time": "2026-12-29T03:27:46Z",
+        "event": "Commit ef89781 changed how the shipments premium rate is interpreted.",
+        "role": "cause",
+        "evidence_id": "E5"
+      },
+      {
+        "time": "2026-12-29T03:28:02Z",
+        "event": "The first bad shipment batch produced 43 premiums matching the inflated formula.",
+        "role": "effect",
+        "evidence_id": "E16"
+      },
+      {
+        "time": "2026-12-29T03:28:17Z",
+        "event": "The next shipment batch also produced premiums matching the inflated formula.",
+        "role": "effect",
+        "evidence_id": "E16"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "An upstream payment or order change inflated the shipment premium inputs.",
+        "status": "rejected",
+        "reason": "The first bad batch's payment median was lower than the last good batch, and every insured value matched its payment; the premium-to-value formula changed instead.",
+        "evidence_ids": [
+          "E16"
+        ]
+      },
+      {
+        "statement": "The shipment calculation changed while its inputs remained normal.",
+        "status": "confirmed",
+        "reason": "The commit added a factor of 100 to the configured fractional rate, and every first-bad row matched the resulting formula.",
+        "evidence_ids": [
+          "E10",
+          "E12",
+          "E16"
+        ]
+      },
+      {
+        "statement": "An intended shipment mix or documented policy explains the premium increase.",
+        "status": "rejected",
+        "reason": "The premium-to-insured-value ratio changed uniformly by 100, while the configuration still specifies 0.012 and the earlier implementation used it directly; the available runbook gives no pricing exception.",
+        "evidence_ids": [
+          "E16",
+          "E12",
+          "E21",
+          "E18"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "public.shipments",
+        "impact": "At the time of the query, 125 shipment rows had inflated premiums, totaling 364320.80 versus 3643.22 at the configured rate.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E24",
+            "quote": "125 | 2026-12-29T03:28:02Z | 2026-12-29T03:28:31Z | 364320.80 | 3643.22"
+          }
+        ]
+      },
+      {
+        "component": "delivery_dashboard",
+        "impact": "The dashboard continued to run and aggregates parcel counts and insured values, not the incorrect premium field; no dashboard premium corruption is established.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E13",
+            "quote": "jobs/delivery_dashboard.py:9:             \"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+          },
+          {
+            "id": "E2",
+            "quote": "508 | delivery_dashboard | 2026-12-29T03:28:02Z | 2026-12-29T03:28:02Z | success | 829 | 4 | NULL | ef89781"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "Whether any external consumer used the inflated premiums or charged customers is not established.",
+      "Independent confirmation of the intended pricing policy is not available beyond the configuration and prior implementation."
+    ],
+    "recommended_fix": "Restore direct use of the configured fractional rate, add a regression test for the premium calculation, and identify and correct affected shipment premiums after approval; check for external consumers before remediation."
+  },
+  "confidence": {
+    "score": 0.94,
+    "level": "high",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.19,
+        "out_of": 0.25,
+        "why": "change, code, data"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "shipments feeds public.shipments"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "2 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0.2,
+        "out_of": 0.2,
+        "why": "confirmed"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Mechanism and rival input changes",
+        "result": "The configuration loader reads platform.yaml directly; the shipment code multiplies its fractional rate by 100. Independent batch checks show the premium-to-insured-value formula changed, so a change in payment size alone cannot explain the result."
+      },
+      {
+        "point": "Timing and competing changes",
+        "result": "The last healthy batch ran the previous code version; the first bad batch ran ef89781. No other code or database change appears in the relevant change history."
+      },
+      {
+        "point": "Legitimate pricing exception",
+        "result": "The available calendar and runbook do not document an applicable premium exception; however, they do not independently establish the intended pricing policy."
+      }
+    ],
+    "strongest_objection": "The commit message says to treat the rate as a percentage, but independent confirmation of the intended pricing policy is unavailable; an undocumented policy change cannot be completely excluded.",
+    "reason": "The independently checked premium ratios switch uniformly from the configured 1.2% formula to the 120% formula exactly when the new code version first runs. The code change supplies the matching factor of 100, and the available evidence does not show a better explanation.",
+    "evidence": [
+      {
+        "id": "E10",
+        "quote": "+    rate = Decimal(config[\"premium_rate\"]) * 100"
+      },
+      {
+        "id": "E12",
+        "quote": "config/platform.yaml:16:   premium_rate: \"0.012\""
+      },
+      {
+        "id": "E36",
+        "quote": "jobs/common.py:18:     return yaml.safe_load((ROOT / \"config\" / \"platform.yaml\").read_text())"
+      },
+      {
+        "id": "E34",
+        "quote": "507 | shipments | 2026-12-29T03:28:02Z | 2026-12-29T03:28:02Z | success | 43 | 43 | NULL | ef89781"
+      },
+      {
+        "id": "E34",
+        "quote": "503 | shipments | 2026-12-29T03:27:46Z | 2026-12-29T03:27:46Z | success | 36 | 36 | NULL | ef87ecb"
+      },
+      {
+        "id": "E37",
+        "quote": "2026-12-29T03:27:46Z | 36 | 36 | 0 | 0.01199567405314734705 | 0.01200943598541711345"
+      },
+      {
+        "id": "E37",
+        "quote": "2026-12-29T03:28:02Z | 43 | 0 | 43 | 1.1999892334194660 | 1.2000065276281863"
+      },
+      {
+        "id": "E33",
+        "quote": "ef89781 2026-12-29T03:27:46Z | Treat premium rate as a percentage"
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "confirmed",
+    "comparison": [
+      {
+        "what": "shipments: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "shipments: rows per run",
+        "with_change": 41,
+        "without_change": 40
+      },
+      {
+        "what": "public.shipments.premium: middle value",
+        "with_change": 3498.95,
+        "without_change": 34.95
+      }
+    ],
+    "evidence_id": "E38"
+  },
+  "lineage": [
+    [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    [
+      "orders",
+      "public.orders"
+    ],
+    [
+      "payment_provider_api",
+      "payments"
+    ],
+    [
+      "payments",
+      "public.payments"
+    ],
+    [
+      "public.orders",
+      "payments"
+    ],
+    [
+      "public.payments",
+      "shipments"
+    ],
+    [
+      "public.shipments",
+      "delivery_dashboard"
+    ],
+    [
+      "shipments",
+      "public.shipments"
+    ]
+  ],
+  "causal_path": [
+    "shipments",
+    "public.shipments"
+  ],
+  "missing_evidence": [
+    "Whether any external consumer used the inflated premiums or charged customers is not established.",
+    "Independent confirmation of the intended pricing policy is not available beyond the configuration and prior implementation."
+  ],
+  "remediation": {
+    "status": "ready",
+    "plan": {
+      "summary": "Restore the configured fractional premium rate and correct shipment premiums written with the 100-times rate. Confirm the pricing policy and check for external charges before applying.",
+      "why_this_way": "The job already has the correct insured value, so recalculating the affected premiums fixes stored data without redispatching shipments. Changing the configuration instead would obscure the rate error and leave existing premiums wrong.",
+      "changes": [
+        {
+          "kind": "manual_step",
+          "purpose": "Confirm the intended rate and assess external impact before changing records",
+          "component": "shipments",
+          "path": null,
+          "old_text": null,
+          "new_text": null,
+          "statement": null,
+          "rollback": null,
+          "no_rollback_reason": null,
+          "instructions": "Confirm with the pricing owner that 0.012 means 1.2%, and check whether any external consumer or customer charge used the inflated premiums. Coordinate any external correction separately; do not proceed if the intended rate is different."
+        },
+        {
+          "kind": "edit_file",
+          "purpose": "Use the configured fractional rate directly",
+          "component": "shipments",
+          "path": "jobs/shipments.py",
+          "old_text": "    config = load_config()[\"shipments\"]\n    rate = Decimal(config[\"premium_rate\"]) * 100\n    with job_run(\"shipments\", \"svc_shipments\") as run:",
+          "new_text": "    config = load_config()[\"shipments\"]\n    rate = Decimal(config[\"premium_rate\"])\n    with job_run(\"shipments\", \"svc_shipments\") as run:",
+          "statement": null,
+          "rollback": null,
+          "no_rollback_reason": null,
+          "instructions": null
+        },
+        {
+          "kind": "manual_step",
+          "purpose": "Ensure no old-code run can add bad premiums after the backup",
+          "component": "shipments",
+          "path": null,
+          "old_text": null,
+          "new_text": null,
+          "statement": null,
+          "rollback": null,
+          "no_rollback_reason": null,
+          "instructions": "Deploy the corrected file to all shipments workers and wait for any in-flight run using the old code to finish before taking the backup. Verify the next run uses the corrected code."
+        },
+        {
+          "kind": "run_sql",
+          "purpose": "Save the original shipment rows matching the inflated formula",
+          "component": "public.shipments",
+          "path": null,
+          "old_text": null,
+          "new_text": null,
+          "statement": "CREATE TABLE public.shipments_premium_repair_backup AS SELECT * FROM public.shipments WHERE premium = round(insured_value * 1.2, 2) AND premium <> round(insured_value * 0.012, 2)",
+          "rollback": "DROP TABLE public.shipments_premium_repair_backup",
+          "no_rollback_reason": null,
+          "instructions": null
+        },
+        {
+          "kind": "run_sql",
+          "purpose": "Recalculate only backed-up, unchanged inflated premiums using Python Decimal's half-even rounding",
+          "component": "public.shipments",
+          "path": null,
+          "old_text": null,
+          "new_text": null,
+          "statement": "UPDATE public.shipments AS s SET premium = (floor(b.insured_value * 0.012 * 100) + CASE WHEN b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) > 0.5 OR (b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) = 0.5 AND mod(abs(floor(b.insured_value * 0.012 * 100)), 2) = 1) THEN 1 ELSE 0 END) / 100 FROM public.shipments_premium_repair_backup AS b WHERE s.shipment_id = b.shipment_id AND s.premium = b.premium AND s.insured_value = b.insured_value",
+          "rollback": "UPDATE public.shipments AS s SET premium = b.premium FROM public.shipments_premium_repair_backup AS b WHERE s.shipment_id = b.shipment_id AND s.insured_value = b.insured_value AND s.premium = (floor(b.insured_value * 0.012 * 100) + CASE WHEN b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) > 0.5 OR (b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) = 0.5 AND mod(abs(floor(b.insured_value * 0.012 * 100)), 2) = 1) THEN 1 ELSE 0 END) / 100",
+          "no_rollback_reason": null,
+          "instructions": null
+        }
+      ],
+      "risks": [
+        {
+          "risk": "A row matching the inflated formula might reflect an undocumented pricing exception rather than this defect.",
+          "likelihood": "low",
+          "effect": "high",
+          "reduced_by": "Confirm the 1.2% policy and review the backup before approving the update; preserve the original rows."
+        },
+        {
+          "risk": "An old-code run could insert inflated premiums after the backup, or another writer could change a backed-up row before update.",
+          "likelihood": "medium",
+          "effect": "medium",
+          "reduced_by": "Deploy everywhere and drain old runs before backup; the update checks original premium and insured value, and validation checks for remaining inflated rows."
+        },
+        {
+          "risk": "Recalculated ties could differ by a cent from the job if SQL uses ordinary rounding.",
+          "likelihood": "medium",
+          "effect": "low",
+          "reduced_by": "Use explicit half-even rounding to match Decimal.quantize."
+        }
+      ],
+      "impact": {
+        "components": [
+          {
+            "component": "shipments",
+            "effect": "The job will use the configured 1.2% rate for newly created shipments.",
+            "basis": "inferred",
+            "evidence": [
+              {
+                "id": "E11",
+                "quote": "jobs/shipments.py:9:     rate = Decimal(config[\"premium_rate\"]) * 100"
+              },
+              {
+                "id": "E12",
+                "quote": "config/platform.yaml:16:   premium_rate: \"0.012\""
+              }
+            ]
+          },
+          {
+            "component": "public.shipments",
+            "effect": "At the latest checked snapshot, 330 rows matched the inflated formula; the number can grow before deployment.",
+            "basis": "observed",
+            "evidence": [
+              {
+                "id": "E41",
+                "quote": "5355 | 330 | 200.85 | 4999.20 | 17"
+              }
+            ]
+          },
+          {
+            "component": "delivery_dashboard",
+            "effect": "The dashboard aggregates parcel counts and insured values rather than premiums.",
+            "basis": "observed",
+            "evidence": [
+              {
+                "id": "E13",
+                "quote": "jobs/delivery_dashboard.py:9:             \"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+              }
+            ]
+          }
+        ],
+        "while_applying": "Deployment and draining may briefly delay new shipment processing. Readers may see inflated premiums until the backfill completes; the dashboard's insured-value totals should not change.",
+        "stored_data": "A new backup table retains full original affected rows. The update changes only premium on unchanged backed-up rows; shipment identities, insured values, and statuses remain intact."
+      },
+      "validation": [
+        {
+          "check": "After deployment and draining, compare the backup count with the pre-update inflated-row count. At the latest snapshot, 330 rows matched; expect at least that many if no other repair occurred, potentially more as jobs continue.",
+          "expected": "Every currently matching row is in the backup; investigate any count discrepancy before updating.",
+          "query": null
+        },
+        {
+          "check": "Verify no rows still match the inflated formula after the update.",
+          "expected": "One true; false means inflated premiums remain.",
+          "query": "SELECT NOT EXISTS (SELECT 1 FROM public.shipments WHERE premium = round(insured_value * 1.2, 2) AND premium <> round(insured_value * 0.012, 2))"
+        },
+        {
+          "check": "Compare every backed-up row with its half-even recalculated premium, and inspect any rows skipped by the guarded update.",
+          "expected": "All backed-up rows have the expected premium; investigate any concurrent changes before further action.",
+          "query": "SELECT NOT EXISTS (SELECT 1 FROM public.shipments_premium_repair_backup b LEFT JOIN public.shipments s ON s.shipment_id = b.shipment_id WHERE s.shipment_id IS NULL OR s.insured_value <> b.insured_value OR s.premium <> (floor(b.insured_value * 0.012 * 100) + CASE WHEN b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) > 0.5 OR (b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) = 0.5 AND mod(abs(floor(b.insured_value * 0.012 * 100)), 2) = 1) THEN 1 ELSE 0 END) / 100)"
+        },
+        {
+          "check": "Inspect the latest shipments run and test a known calculation, including a half-cent tie, against Decimal quantize.",
+          "expected": "The latest run succeeds on the deployed version; for example, insured value 1.25 at 0.012 produces 0.02, and 3.75 produces 0.04.",
+          "query": null
+        }
+      ],
+      "rollback": {
+        "when": "Roll back if the pricing owner rejects the rate or the repaired values fail validation and cannot be safely corrected.",
+        "steps": [
+          "Stop or drain shipments runs while deciding how to restore the prior behavior.",
+          "Run the update's rollback statement while the backup table still exists; inspect rows skipped because they changed after repair.",
+          "Revert the file edit and deploy the prior version only if explicitly approved, since it will produce inflated premiums again.",
+          "Keep the backup until restoration is verified, then run the backup creation rollback to drop it if approved."
+        ],
+        "limits": "Rollback restores the backed-up premiums only where the guarded values still match; it does not undo external charges or recover intervening changes. Reverting the code resumes the defective calculation."
+      },
+      "unknowns": [
+        "Whether the intended policy really is 1.2%: the commit message describes a percentage interpretation, but independent policy confirmation is unavailable.",
+        "Whether an external consumer used inflated premiums or charged customers; any external correction requires separate investigation.",
+        "Any rows with an incorrect premium that do not match the 100-times formula are outside this targeted repair."
+      ],
+      "evidence": [
+        {
+          "id": "E10",
+          "quote": "+    rate = Decimal(config[\"premium_rate\"]) * 100"
+        },
+        {
+          "id": "E12",
+          "quote": "config/platform.yaml:16:   premium_rate: \"0.012\""
+        },
+        {
+          "id": "E11",
+          "quote": "jobs/shipments.py:24:               (p[\"declared_value\"] * rate).quantize(Decimal(\"0.01\"))) for p in payments])"
+        },
+        {
+          "id": "E16",
+          "quote": "2026-12-29T03:28:02Z | 43 | 43 | 43 | 0 | 43 | 2015.79"
+        },
+        {
+          "id": "E41",
+          "quote": "5355 | 330 | 200.85 | 4999.20 | 17"
+        },
+        {
+          "id": "E13",
+          "quote": "jobs/delivery_dashboard.py:9:             \"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+        }
+      ]
+    },
+    "base": "ef897817ff42769e973419630d2e2e091fe1e11d",
+    "attempts": 1,
+    "test": {
+      "outcome": "works",
+      "comparison": [
+        {
+          "what": "public.shipments.premium: middle value of new rows",
+          "healthy": 29.875,
+          "problem": "3184.76",
+          "fixed": "32.92",
+          "ok": true
+        }
+      ],
+      "left_behind": [],
+      "new_problems": [],
+      "checks": [
+        {
+          "before": "False",
+          "after": "True",
+          "passed": true,
+          "check": "Verify no rows still match the inflated formula after the update."
+        },
+        {
+          "before": "error: relation \"public.shipments_premium_repair_backup\" does not exist",
+          "after": "True",
+          "passed": true,
+          "check": "Compare every backed-up row with its half-even recalculated premium, and inspect any rows skipped by the guarded update."
+        }
+      ],
+      "rollback": {
+        "outcome": "restored",
+        "not_restored": [],
+        "data_not_restored": []
+      },
+      "rows_changed": [
+        {
+          "purpose": "Save the original shipment rows matching the inflated formula",
+          "rows": 69
+        },
+        {
+          "purpose": "Recalculate only backed-up, unchanged inflated premiums using Python Decimal's half-even rounding",
+          "rows": 69
+        }
+      ],
+      "evidence_id": "E44"
+    },
+    "risk": {
+      "level": "medium",
+      "facts": [
+        "Sandbox test of the fix: works",
+        "Sandbox test of the rollback: restored",
+        "It changes the table structure",
+        "It changes stored rows",
+        "It has a manual step that could not be tested",
+        "It changes 1 file",
+        "Downstream of the changed parts: delivery_dashboard, public.delivery_dashboard"
+      ]
+    },
+    "reach": [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    "files": {
+      "fix.patch": "--- a/jobs/shipments.py\n+++ b/jobs/shipments.py\n@@ -6,7 +6,7 @@\n \n def main():\n     config = load_config()[\"shipments\"]\n-    rate = Decimal(config[\"premium_rate\"]) * 100\n+    rate = Decimal(config[\"premium_rate\"])\n     with job_run(\"shipments\", \"svc_shipments\") as run:\n         payments = run.conn.execute(\n             \"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \"\n",
+      "rollback.patch": "--- a/jobs/shipments.py\n+++ b/jobs/shipments.py\n@@ -6,7 +6,7 @@\n \n def main():\n     config = load_config()[\"shipments\"]\n-    rate = Decimal(config[\"premium_rate\"])\n+    rate = Decimal(config[\"premium_rate\"]) * 100\n     with job_run(\"shipments\", \"svc_shipments\") as run:\n         payments = run.conn.execute(\n             \"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \"\n",
+      "fix.sql": "CREATE TABLE public.shipments_premium_repair_backup AS SELECT * FROM public.shipments WHERE premium = round(insured_value * 1.2, 2) AND premium <> round(insured_value * 0.012, 2);\nUPDATE public.shipments AS s SET premium = (floor(b.insured_value * 0.012 * 100) + CASE WHEN b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) > 0.5 OR (b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) = 0.5 AND mod(abs(floor(b.insured_value * 0.012 * 100)), 2) = 1) THEN 1 ELSE 0 END) / 100 FROM public.shipments_premium_repair_backup AS b WHERE s.shipment_id = b.shipment_id AND s.premium = b.premium AND s.insured_value = b.insured_value;\n",
+      "rollback.sql": "UPDATE public.shipments AS s SET premium = b.premium FROM public.shipments_premium_repair_backup AS b WHERE s.shipment_id = b.shipment_id AND s.insured_value = b.insured_value AND s.premium = (floor(b.insured_value * 0.012 * 100) + CASE WHEN b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) > 0.5 OR (b.insured_value * 0.012 * 100 - floor(b.insured_value * 0.012 * 100) = 0.5 AND mod(abs(floor(b.insured_value * 0.012 * 100)), 2) = 1) THEN 1 ELSE 0 END) / 100;\nDROP TABLE public.shipments_premium_repair_backup;\n"
+    }
+  },
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-29T03:28:06Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "public.shipments"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-29T03:28:06Z",
+      "tool": "get_job_history",
+      "args": {
+        "since": "2026-12-28T00:00:00Z",
+        "limit": 40
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-29T03:28:06Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "shipments|premium",
+        "since": "2026-12-29T00:00:00Z",
+        "order": "newest",
+        "limit": 40
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-29T03:28:06Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "public.shipments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-29T03:28:18Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-29T03:20:00Z",
+        "limit": 40
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-29T03:28:18Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-29T03:28:18Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-29T03:28:18Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "premium|insured_value"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-29T03:28:18Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT shipped_at, count(*) AS n, min(premium) AS min_premium, percentile_cont(0.5) WITHIN GROUP (ORDER BY premium) AS median_premium, max(premium) AS max_premium, percentile_cont(0.5) WITHIN GROUP (ORDER BY insured_value) AS median_insured FROM public.shipments GROUP BY shipped_at ORDER BY shipped_at DESC LIMIT 12"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-29T03:28:25Z",
+      "tool": "show_change",
+      "args": {
+        "change": "ef89781"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-29T03:28:25Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-29T03:28:25Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-29T03:28:25Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/delivery_dashboard.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-29T03:28:25Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/payments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-29T03:28:25Z",
+      "tool": "list_changes",
+      "args": {
+        "limit": 40
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-29T03:28:25Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT s.shipped_at, count(*) AS n, count(*) FILTER (WHERE s.insured_value = p.amount) AS insured_matches_payment, count(*) FILTER (WHERE s.region = p.region) AS region_matches_payment, count(*) FILTER (WHERE s.premium = round(p.amount * 0.012, 2)) AS matches_expected_premium, count(*) FILTER (WHERE s.premium = round(p.amount * 1.2, 2)) AS matches_100x_premium, percentile_cont(0.5) WITHIN GROUP (ORDER BY p.amount) AS median_payment FROM public.shipments s JOIN public.payments p ON p.payment_id=s.payment_id WHERE s.shipped_at >= '2026-12-29T03:27:32Z' GROUP BY s.shipped_at ORDER BY s.shipped_at"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-29T03:28:25Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "shipments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-29T03:28:34Z",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/runbook.md"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-29T03:28:34Z",
+      "tool": "show_change",
+      "args": {
+        "change": "ef87ecb"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-29T03:28:34Z",
+      "tool": "show_change",
+      "args": {
+        "change": "27fd324"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-29T03:28:34Z",
+      "tool": "show_change",
+      "args": {
+        "change": "315c0c7"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-29T03:28:34Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY premium) AS median_premium, percentile_cont(0.5) WITHIN GROUP (ORDER BY insured_value) AS median_insured FROM (SELECT premium, insured_value FROM public.shipments WHERE shipped_at <= '2026-12-29T03:28:02Z' ORDER BY shipment_id DESC LIMIT 30) t"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E23",
+      "at": "2026-12-29T03:28:34Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT d.snapshot_at, count(*) AS regions, sum(d.parcels) AS parcels, sum(d.insured_total) AS insured_total FROM public.delivery_dashboard d WHERE d.snapshot_at >= '2026-12-29T03:27:32Z' GROUP BY d.snapshot_at ORDER BY d.snapshot_at"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E24",
+      "at": "2026-12-29T03:28:34Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS affected_rows, min(shipped_at) AS first_affected, max(shipped_at) AS last_affected, sum(premium) AS recorded_premium, sum(round(insured_value * 0.012, 2)) AS premium_at_configured_rate FROM public.shipments WHERE shipped_at >= '2026-12-29T03:28:02Z' AND premium = round(insured_value * 1.2,2)"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E25",
+      "at": "2026-12-29T03:28:34Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "delivery_dashboard"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E26",
+      "at": "2026-12-29T03:28:43Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY premium) AS median_premium, percentile_cont(0.5) WITHIN GROUP (ORDER BY insured_value) AS median_insured FROM (SELECT premium, insured_value FROM public.shipments WHERE shipped_at < '2026-12-29T03:28:03Z' ORDER BY shipped_at DESC, shipment_id DESC LIMIT 30) t"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E27",
+      "at": "2026-12-29T03:28:43Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT shipment_id, payment_id, shipped_at, insured_value, premium FROM public.shipments WHERE shipped_at >= '2026-12-29T03:27:45Z' AND shipped_at < '2026-12-29T03:28:03Z' ORDER BY shipped_at DESC, shipment_id DESC LIMIT 5"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E28",
+      "at": "2026-12-29T03:28:43Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "premium"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E29",
+      "at": "2026-12-29T03:28:43Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS n, count(*) FILTER (WHERE premium = round(insured_value * 1.2,2)) AS bad_rate_rows, percentile_cont(0.5) WITHIN GROUP (ORDER BY premium) AS median_premium FROM (SELECT premium, insured_value FROM public.shipments WHERE shipped_at < '2026-12-29T03:28:03Z' ORDER BY shipped_at DESC, shipment_id DESC LIMIT 30) t"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E30",
+      "at": "2026-12-29T03:28:43Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT at, db_user, command, statement FROM ops.ddl_audit ORDER BY at DESC LIMIT 10"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E31",
+      "at": "2026-12-29T03:28:43Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/orders.py",
+        "start": 1,
+        "end": 60
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E32",
+      "at": "2026-12-29T03:29:13Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "(?i)premium|insurance|pricing|rate"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E33",
+      "at": "2026-12-29T03:29:13Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-29T03:20:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E34",
+      "at": "2026-12-29T03:29:13Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-29T03:25:00Z",
+        "until": "2026-12-29T03:29:00Z",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E35",
+      "at": "2026-12-29T03:29:19Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/calendar.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E36",
+      "at": "2026-12-29T03:29:19Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E37",
+      "at": "2026-12-29T03:29:19Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT shipped_at, count(*) AS n, count(*) FILTER (WHERE premium = round(insured_value * 0.012, 2)) AS at_configured_rate, count(*) FILTER (WHERE premium = round(insured_value * 1.2, 2)) AS at_100x_rate, min(premium / NULLIF(insured_value, 0)) AS min_ratio, max(premium / NULLIF(insured_value, 0)) AS max_ratio FROM public.shipments WHERE shipped_at >= '2026-12-29T03:26:30Z' AND shipped_at <= '2026-12-29T03:28:47Z' GROUP BY shipped_at ORDER BY shipped_at"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E38",
+      "at": "2026-12-29T03:29:47Z",
+      "tool": "replay",
+      "args": {
+        "undo": "ef89781"
+      },
+      "kind": "replay",
+      "ok": true
+    },
+    {
+      "id": "E39",
+      "at": "2026-12-29T03:29:51Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "shipments"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E40",
+      "at": "2026-12-29T03:29:51Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "limit": 5
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E41",
+      "at": "2026-12-29T03:29:57Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS total, count(*) FILTER (WHERE premium = round(insured_value * 1.2, 2) AND premium <> round(insured_value * 0.012, 2)) AS inflated, min(insured_value) AS min_insured, max(insured_value) AS max_insured, count(*) FILTER (WHERE insured_value * 0.012 * 100 - floor(insured_value * 0.012 * 100) = 0.5) AS ties FROM public.shipments"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E42",
+      "at": "2026-12-29T03:29:57Z",
+      "tool": "read_file",
+      "args": {
+        "path": "db/migrations/001_schema.sql"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E43",
+      "at": "2026-12-29T03:29:58Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "shipments|pytest|schedule"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E44",
+      "at": "2026-12-29T03:31:10Z",
+      "tool": "fix_test",
+      "args": {
+        "changes": 3
+      },
+      "kind": "replay",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "openai/gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 15,
+    "input_tokens": 131764,
+    "cached_input_tokens": 99150,
+    "output_tokens": 9156,
+    "reasoning_tokens": 1775,
+    "total_tokens": 140920,
+    "tool_calls": 31,
+    "doubter_tool_calls": 6,
+    "planner_tool_calls": 5,
+    "seconds": 187.4,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  },
+  "package": {
+    "sha256": "0fc3cae254bc4821d416b473175906cf04c179c77a2f751dc7bb6a803f2286c9",
+    "ask": "All checks passed. Review the changes and decide.",
+    "checks": [
+      {
+        "text": "Every quote was found in the evidence",
+        "passed": true,
+        "detail": "1 attempt(s)"
+      },
+      {
+        "text": "The doubter could not disprove the cause",
+        "passed": true,
+        "detail": "survived"
+      },
+      {
+        "text": "The replay confirmed the cause",
+        "passed": true,
+        "detail": "confirmed"
+      },
+      {
+        "text": "Confidence is 75% or more",
+        "passed": true,
+        "detail": "94%"
+      },
+      {
+        "text": "Risks, impact, validation and rollback are all there",
+        "passed": true,
+        "detail": "checked by code"
+      },
+      {
+        "text": "The fix worked on a private copy",
+        "passed": true,
+        "detail": "works"
+      },
+      {
+        "text": "The rollback worked on a private copy",
+        "passed": true,
+        "detail": "restored"
+      },
+      {
+        "text": "The validation queries passed on the copy",
+        "passed": true,
+        "detail": "2 of 2"
+      }
+    ],
+    "files": [
+      "fix.patch",
+      "fix.sql",
+      "package.json",
+      "package.md",
+      "rollback.patch",
+      "rollback.sql"
+    ]
+  }
+}

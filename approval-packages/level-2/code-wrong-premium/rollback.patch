@@ -1,0 +1,11 @@
+--- a/jobs/shipments.py
++++ b/jobs/shipments.py
+@@ -6,7 +6,7 @@
+ 
+ def main():
+     config = load_config()["shipments"]
+-    rate = Decimal(config["premium_rate"])
++    rate = Decimal(config["premium_rate"]) * 100
+     with job_run("shipments", "svc_shipments") as run:
+         payments = run.conn.execute(
+             "SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p "

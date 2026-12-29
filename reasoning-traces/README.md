@@ -1,5 +1,7 @@
 # Reasoning traces
 
+**Level 2, with tested repairs, is in [level-2](level-2/README.md).** This page is Level 1.
+
 Fifteen real investigations by the agent. The recorded content is unedited. Open `reasoning.md` in a folder to follow one step by step.
 
 The names starting with `fault`, `both` and `bundle` are the blind test of 23 December 2026. The names starting with `sql` and `code` are mistakes made through the company's SQL and code pages on 24 December 2026.

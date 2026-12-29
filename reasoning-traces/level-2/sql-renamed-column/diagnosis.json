@@ -1,0 +1,1239 @@
+{
+  "id": "payments-20261229-025114",
+  "error": null,
+  "signal": {
+    "id": "payments-20261229-025114",
+    "detected_at": "2026-12-29T02:51:14Z",
+    "detected_by": "watcher",
+    "source": "log_error",
+    "entity": "payments",
+    "symptom": "error in the log",
+    "observed": "2026-12-29T02:51:14Z ERROR payments run=502 column \"amount\" of relation \"payments\" does not exist",
+    "also_seen": [
+      {
+        "source": "job_status",
+        "entity": "payments",
+        "symptom": "job run did not succeed",
+        "observed": "status failed at 2026-12-29T02:51:14Z"
+      }
+    ]
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "schema_or_data_contract_change",
+    "severity": "high",
+    "reason": "Run 502 failed to insert 34 input rows because the payments relation lacks the amount column; the preceding run succeeded. The cause and downstream impact still need investigation."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "schema_or_data_contract_change",
+    "severity": "high",
+    "title": "Payments column rename breaks payment inserts and shipments",
+    "summary": "A direct database change renamed payments.amount to paid_amount while the payments and shipments jobs still referenced amount. Payments inserts and shipments queries now fail, and retries may repeat provider charges before a payment record is saved.",
+    "symptom_component": "payments",
+    "root_cause": {
+      "statement": "Renaming public.payments.amount to paid_amount without updating dependent jobs made the payments insert reference a nonexistent column.",
+      "component": "public.payments",
+      "change_ref": "ALTER TABLE payments RENAME COLUMN amount TO paid_amount",
+      "evidence": [
+        {
+          "id": "E5",
+          "quote": "2026-12-29T02:51:14Z | data_engineer | ALTER TABLE payments RENAME COLUMN amount TO paid_amount"
+        },
+        {
+          "id": "E3",
+          "quote": "columns: payment_id bigint not null, order_id bigint not null, region text not null, paid_amount numeric(12,2), currency text not null, status text not null, paid_at timestamp with time zone not null"
+        },
+        {
+          "id": "E9",
+          "quote": "\"INSERT INTO payments (order_id, region, amount, currency, status) \""
+        },
+        {
+          "id": "E1",
+          "quote": "2026-12-29T02:51:14Z ERROR payments run=502 column \"amount\" of relation \"payments\" does not exist"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-29T02:51:01Z",
+      "evidence_id": "E16"
+    },
+    "first_bad": {
+      "time": "2026-12-29T02:51:14Z",
+      "evidence_id": "E1"
+    },
+    "causal_chain": [
+      {
+        "step": "The database column was renamed from amount to paid_amount.",
+        "component": "public.payments",
+        "evidence": [
+          {
+            "id": "E22",
+            "quote": "2026-12-29T02:51:14Z | data_engineer | ALTER TABLE | ALTER TABLE payments RENAME COLUMN amount TO paid_amount"
+          },
+          {
+            "id": "E3",
+            "quote": "columns: payment_id bigint not null, order_id bigint not null, region text not null, paid_amount numeric(12,2), currency text not null, status text not null, paid_at timestamp with time zone not null"
+          }
+        ]
+      },
+      {
+        "step": "The unchanged payments job still inserts into amount, so its insert fails after selecting orders.",
+        "component": "payments",
+        "evidence": [
+          {
+            "id": "E9",
+            "quote": "\"INSERT INTO payments (order_id, region, amount, currency, status) \""
+          },
+          {
+            "id": "E1",
+            "quote": "2026-12-29T02:51:14Z INFO payments run=502 finished status=failed rows_in=34 rows_out=0"
+          }
+        ]
+      },
+      {
+        "step": "The shipments job independently queries the renamed column and fails before dispatching parcels.",
+        "component": "shipments",
+        "evidence": [
+          {
+            "id": "E10",
+            "quote": "\"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \""
+          },
+          {
+            "id": "E25",
+            "quote": "2026-12-29T02:51:15Z ERROR shipments run=503 column p.amount does not exist"
+          },
+          {
+            "id": "E25",
+            "quote": "2026-12-29T02:51:15Z INFO shipments run=503 finished status=failed rows_in=0 rows_out=0"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-29T02:51:01Z",
+        "event": "Last healthy payments run completed with 44 input and output rows.",
+        "role": "context",
+        "evidence_id": "E16"
+      },
+      {
+        "time": "2026-12-29T02:51:13Z",
+        "event": "The orders job created 34 orders for the next cycle.",
+        "role": "context",
+        "evidence_id": "E30"
+      },
+      {
+        "time": "2026-12-29T02:51:14Z",
+        "event": "A database user renamed payments.amount to paid_amount.",
+        "role": "cause",
+        "evidence_id": "E5"
+      },
+      {
+        "time": "2026-12-29T02:51:14Z",
+        "event": "Payments run 502 failed on the missing amount column.",
+        "role": "effect",
+        "evidence_id": "E1"
+      },
+      {
+        "time": "2026-12-29T02:51:15Z",
+        "event": "Shipments run 503 failed because p.amount no longer exists.",
+        "role": "effect",
+        "evidence_id": "E25"
+      },
+      {
+        "time": "2026-12-29T02:51:29Z",
+        "event": "Payments run 506 failed again with 68 input rows and no output.",
+        "role": "effect",
+        "evidence_id": "E16"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "The payments table column was renamed without updating consumers.",
+        "status": "confirmed",
+        "reason": "The audit records the rename, the current schema exposes paid_amount, and the job still inserts into amount.",
+        "evidence_ids": [
+          "E5",
+          "E3",
+          "E9",
+          "E1"
+        ]
+      },
+      {
+        "statement": "A recent payments code change introduced the incompatible insert.",
+        "status": "rejected",
+        "reason": "The last good and first bad runs used the same code version, and the latest commit added only a runbook.",
+        "evidence_ids": [
+          "E2",
+          "E27"
+        ]
+      },
+      {
+        "statement": "Bad upstream order fields caused this failure.",
+        "status": "rejected",
+        "reason": "The affected order batch has no missing checked fields, while the error identifies a destination column that was renamed.",
+        "evidence_ids": [
+          "E26",
+          "E1",
+          "E5"
+        ]
+      },
+      {
+        "statement": "A connection or routing change caused the job to use a different database.",
+        "status": "open",
+        "reason": "The audited rename directly explains the observed schema and error, but historical connection environment values were not available to independently exclude a routing change.",
+        "evidence_ids": [
+          "E5",
+          "E3",
+          "E12"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "public.payments",
+        "impact": "Run 502 produced no payment rows for 34 inputs; subsequent runs also failed and the pending input count grew.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E1",
+            "quote": "2026-12-29T02:51:14Z INFO payments run=502 finished status=failed rows_in=34 rows_out=0"
+          },
+          {
+            "id": "E28",
+            "quote": "510 | payments | 2026-12-29T02:51:45Z | 2026-12-29T02:51:45Z | failed | 105 | 0 | column \"amount\" of relation \"payments\" does not exist"
+          }
+        ]
+      },
+      {
+        "component": "shipments",
+        "impact": "Shipments runs failed on the same renamed column and dispatched no rows.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E25",
+            "quote": "2026-12-29T02:51:15Z ERROR shipments run=503 column p.amount does not exist"
+          },
+          {
+            "id": "E25",
+            "quote": "2026-12-29T02:51:15Z INFO shipments run=503 finished status=failed rows_in=0 rows_out=0"
+          }
+        ]
+      },
+      {
+        "component": "payment_provider_api",
+        "impact": "Provider calls precede database inserts; repeated attempts may charge orders more than once without a corresponding payment row. Actual provider outcomes and deduplication are unverified.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E9",
+            "quote": "charge(batch, config)"
+          },
+          {
+            "id": "E9",
+            "quote": "run.conn.cursor().executemany("
+          },
+          {
+            "id": "E28",
+            "quote": "506 | payments | 2026-12-29T02:51:29Z | 2026-12-29T02:51:29Z | failed | 68 | 0 | column \"amount\" of relation \"payments\" does not exist"
+          },
+          {
+            "id": "E26",
+            "quote": "501 | 34 | 0 | 254.34 | 4981.76 | 34"
+          }
+        ]
+      },
+      {
+        "component": "delivery_dashboard",
+        "impact": "The dashboard may become incomplete as shipments stop, although its post-incident runs are still succeeding.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E24",
+            "quote": "\"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+          },
+          {
+            "id": "E18",
+            "quote": "504 | delivery_dashboard | 2026-12-29T02:51:16Z | 2026-12-29T02:51:16Z | success | 805 | 4 | NULL | 98b890c"
+          },
+          {
+            "id": "E25",
+            "quote": "2026-12-29T02:51:15Z INFO shipments run=503 finished status=failed rows_in=0 rows_out=0"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [
+      "Provider transaction records and idempotency behavior are needed to establish whether any charges were duplicated or settled without payment records.",
+      "Historical database connection environment values are unavailable to independently rule out a routing change."
+    ],
+    "recommended_fix": "Coordinate an immediate pause of payment retries and reconcile affected order references with the payment provider before replay. Restore a compatible payments schema or update both payments and shipments together, then verify both jobs and add durable idempotency and schema-change checks."
+  },
+  "confidence": {
+    "score": 0.8,
+    "level": "high",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.25,
+        "out_of": 0.25,
+        "why": "change, code, data, logs, schema"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0,
+        "out_of": 0.15,
+        "why": "not confirmed by the lineage"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.1,
+        "out_of": 0.15,
+        "why": "2 rejected with evidence, 1 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0.2,
+        "out_of": 0.2,
+        "why": "confirmed"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Mechanism",
+        "result": "The audited rename removes the column still named by both consumers; their errors identify those exact references."
+      },
+      {
+        "point": "Timing and code-change rival",
+        "result": "Payments and shipments succeeded before the rename and repeatedly failed afterward, with the same recorded code version. The first payments failure and rename share a one-second timestamp."
+      },
+      {
+        "point": "Maintenance and routing alternatives",
+        "result": "The runbook calls for migration-managed schema changes; no December closure appears in the calendar. Database host and name are environment-based, so historical routing cannot be independently ruled out."
+      },
+      {
+        "point": "Provider impact",
+        "result": "The code calls the provider before the failing insert, but provider logs and idempotency behavior were not established; duplicate charges remain a risk, not an observed fact."
+      }
+    ],
+    "strongest_objection": "The rename and first failure have only second-level timestamps, and historical database routing is unavailable, so their precise ordering and shared connection target are not independently established. Provider outcomes are also unknown.",
+    "reason": "No tested alternative better explains the audited rename, incompatible consumer SQL, and repeated matching errors after previously healthy runs. The incident diagnosis survives; the actual extent of provider charges remains unverified.",
+    "evidence": [
+      {
+        "id": "E33",
+        "quote": "2026-12-29T02:51:14Z | data_engineer | ALTER TABLE payments RENAME COLUMN amount TO paid_amount"
+      },
+      {
+        "id": "E9",
+        "quote": "\"INSERT INTO payments (order_id, region, amount, currency, status) \""
+      },
+      {
+        "id": "E10",
+        "quote": "\"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \""
+      },
+      {
+        "id": "E32",
+        "quote": "498 | payments | 2026-12-29T02:50:59Z | 2026-12-29T02:51:01Z | success | 44 | 44 | NULL | 98b890c"
+      },
+      {
+        "id": "E34",
+        "quote": "503 | shipments | 2026-12-29T02:51:15Z | 2026-12-29T02:51:15Z | failed | 0 | 0 | column p.amount does not exist"
+      },
+      {
+        "id": "E35",
+        "quote": "- Schema changes go through `db/migrations` and are applied before the next cycle."
+      },
+      {
+        "id": "E37",
+        "quote": "conn = psycopg.connect(host=os.environ[\"DB_HOST\"], dbname=os.environ[\"DB_NAME\"], user=role,"
+      },
+      {
+        "id": "E9",
+        "quote": "charge(batch, config)"
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "confirmed",
+    "comparison": [
+      {
+        "what": "payments: failed runs",
+        "with_change": "2 of 2 (column \"amount\" of relation \"payments\" does not exist\nLINE 1: INSERT INTO payments (order_id, region, amount, currency, st...\n                                                ^)",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "shipments: failed runs",
+        "with_change": "2 of 2 (column p.amount does not exist\nLINE 1: SELECT p.payment_id, p.region, p.amount AS declared_value FR...\n                                       ^)",
+        "without_change": "0 of 2"
+      }
+    ],
+    "evidence_id": "E40"
+  },
+  "lineage": [
+    [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    [
+      "orders",
+      "public.orders"
+    ],
+    [
+      "payment_provider_api",
+      "payments"
+    ],
+    [
+      "payments",
+      "public.payments"
+    ],
+    [
+      "public.orders",
+      "payments"
+    ],
+    [
+      "public.payments",
+      "shipments"
+    ],
+    [
+      "public.shipments",
+      "delivery_dashboard"
+    ],
+    [
+      "shipments",
+      "public.shipments"
+    ]
+  ],
+  "causal_path": [
+    "public.payments",
+    "shipments"
+  ],
+  "missing_evidence": [
+    "Provider transaction records and idempotency behavior are needed to establish whether any charges were duplicated or settled without payment records.",
+    "Historical database connection environment values are unavailable to independently rule out a routing change."
+  ],
+  "remediation": {
+    "status": "ready",
+    "plan": {
+      "summary": "Pause payments and shipments, restore payments.amount, and reconcile provider charges before replaying the backlog. Resume only after every uncertain charge is resolved.",
+      "why_this_way": "Reversing the direct rename restores both existing jobs and the original migration without changing stored values. Updating both consumers instead was considered, but would leave the migration and any other amount consumers incompatible and requires coordinated deployment.",
+      "changes": [
+        {
+          "kind": "manual_step",
+          "purpose": "Stop repeated provider charges and prevent shipments during reconciliation.",
+          "component": "payments",
+          "path": null,
+          "old_text": null,
+          "new_text": null,
+          "statement": null,
+          "rollback": null,
+          "no_rollback_reason": null,
+          "instructions": "Pause scheduled and manual payments and shipments runs; wait for in-flight runs to finish. Keep both paused through reconciliation. Confirm no unlisted consumer requires paid_amount before changing the schema."
+        },
+        {
+          "kind": "run_sql",
+          "purpose": "Restore the column name used by payments and shipments without changing its values.",
+          "component": "public.payments",
+          "path": null,
+          "old_text": null,
+          "new_text": null,
+          "statement": "ALTER TABLE public.payments RENAME COLUMN paid_amount TO amount;",
+          "rollback": "ALTER TABLE public.payments RENAME COLUMN amount TO paid_amount;",
+          "no_rollback_reason": null,
+          "instructions": null
+        },
+        {
+          "kind": "manual_step",
+          "purpose": "Resolve possible duplicate and orphan provider charges before orders can be charged again.",
+          "component": "payment_provider_api",
+          "path": null,
+          "old_text": null,
+          "new_text": null,
+          "statement": null,
+          "rollback": null,
+          "no_rollback_reason": null,
+          "instructions": "With payments still paused, obtain authoritative provider transaction and settlement records for every order attempted since the incident, including retries, timeouts and in-flight attempts, and compare references, amounts and currencies with orders and existing payments. Resolve pending or ambiguous outcomes with the provider. Have the provider void or refund all confirmed charges without a payment row, and any duplicate charges beyond the one represented by an existing payment; confirm the final outcome and retain an audit trail. Do not refund a valid recorded charge. If any outcome cannot be resolved or a refund cannot be confirmed, keep payments paused and escalate; do not replay those orders."
+        },
+        {
+          "kind": "manual_step",
+          "purpose": "Recover the payment and shipment backlog safely.",
+          "component": "payments",
+          "path": null,
+          "old_text": null,
+          "new_text": null,
+          "statement": null,
+          "rollback": null,
+          "no_rollback_reason": null,
+          "instructions": "Only after all unmatched charges are definitively voided or refunded and duplicate charges resolved, resume payments and run it until unpaid orders are cleared. Then resume shipments and run until unshipped payments are cleared; check the dashboard refresh. Monitor provider charges and stop payments immediately on any mismatch."
+        }
+      ],
+      "risks": [
+        {
+          "risk": "A provider outcome remains unknown, or a refund fails, and replay charges an order twice.",
+          "likelihood": "medium",
+          "effect": "high",
+          "reduced_by": "Keep payments paused until all incident attempts are reconciled and unmatched charges are definitively voided or refunded; escalate unresolved cases."
+        },
+        {
+          "risk": "Another consumer relies on paid_amount and breaks when the rename is reversed.",
+          "likelihood": "medium",
+          "effect": "high",
+          "reduced_by": "Check unlisted consumers and coordinate the schema change before applying it; pause and roll back if an incompatible consumer is found."
+        },
+        {
+          "risk": "The old charging flow can still repeat charges if a future provider call succeeds but its database insert fails.",
+          "likelihood": "medium",
+          "effect": "high",
+          "reduced_by": "Monitor provider-to-payment reconciliation and plan a separate provider-supported durable idempotency change; stop retries on uncertain outcomes."
+        }
+      ],
+      "impact": {
+        "components": [
+          {
+            "component": "public.payments",
+            "effect": "The column name is restored; existing payment values are retained.",
+            "basis": "inferred",
+            "evidence": [
+              {
+                "id": "E5",
+                "quote": "2026-12-29T02:51:14Z | data_engineer | ALTER TABLE payments RENAME COLUMN amount TO paid_amount"
+              }
+            ]
+          },
+          {
+            "component": "payments",
+            "effect": "Payments have failed on the missing column and the pending backlog has grown.",
+            "basis": "observed",
+            "evidence": [
+              {
+                "id": "E43",
+                "quote": "530 | payments | 2026-12-29T02:52:59Z | 2026-12-29T02:52:59Z | failed | 200 | 0 | column \"amount\" of relation \"payments\" does not exist"
+              }
+            ]
+          },
+          {
+            "component": "shipments",
+            "effect": "Shipment runs failed before dispatching rows.",
+            "basis": "observed",
+            "evidence": [
+              {
+                "id": "E25",
+                "quote": "2026-12-29T02:51:15Z INFO shipments run=503 finished status=failed rows_in=0 rows_out=0"
+              }
+            ]
+          },
+          {
+            "component": "payment_provider_api",
+            "effect": "Some attempts may have charged customers without corresponding payment rows; refunds may be needed before replay.",
+            "basis": "inferred",
+            "evidence": [
+              {
+                "id": "E9",
+                "quote": "charge(batch, config)"
+              }
+            ]
+          },
+          {
+            "component": "delivery_dashboard",
+            "effect": "Dashboard totals may remain incomplete until shipments catch up and the dashboard refreshes.",
+            "basis": "inferred",
+            "evidence": [
+              {
+                "id": "E42",
+                "quote": "public.shipments -> delivery_dashboard"
+              }
+            ]
+          }
+        ],
+        "while_applying": "Payment capture and shipment dispatch are paused; orders and the backlog can continue to grow. Provider reconciliation and refunds may delay recovery.",
+        "stored_data": "The rename preserves stored payment values. Existing rows are not deleted or rewritten by the proposed SQL; replay creates missing payment and shipment rows. Provider refunds are external and require their own audit trail."
+      },
+      "validation": [
+        {
+          "check": "Check current schema, latest job outcomes, and both backlogs after replay.",
+          "expected": "One true; old failed runs do not affect the result.",
+          "query": "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payments' AND column_name = 'amount') AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payments' AND column_name = 'paid_amount') AND COALESCE((SELECT status = 'success' AND finished_at >= TIMESTAMPTZ '2026-12-29 02:51:14+00' FROM ops.job_runs WHERE job = 'payments' ORDER BY started_at DESC, run_id DESC LIMIT 1), false) AND COALESCE((SELECT status = 'success' AND finished_at >= TIMESTAMPTZ '2026-12-29 02:51:14+00' FROM ops.job_runs WHERE job = 'shipments' ORDER BY started_at DESC, run_id DESC LIMIT 1), false) AND NOT EXISTS (SELECT 1 FROM public.orders o WHERE NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.order_id = o.order_id)) AND NOT EXISTS (SELECT 1 FROM public.payments p WHERE NOT EXISTS (SELECT 1 FROM public.shipments s WHERE s.payment_id = p.payment_id)) AS healthy;"
+        },
+        {
+          "check": "Compare provider transaction and refund records against payment records for all incident attempts and inspect subsequent charges.",
+          "expected": "No unresolved or duplicate settled charges; each replayed order has one valid charge and one payment record.",
+          "query": null
+        },
+        {
+          "check": "Inspect a dashboard run after shipment recovery.",
+          "expected": "The latest dashboard refresh succeeds and reflects the recovered shipments.",
+          "query": null
+        }
+      ],
+      "rollback": {
+        "when": "An unlisted consumer breaks on the restored name, the schema change causes errors, or reconciliation reveals a safety issue.",
+        "steps": [
+          "Pause payments and shipments and wait for in-flight runs to finish.",
+          "If the column was renamed, run ALTER TABLE public.payments RENAME COLUMN amount TO paid_amount.",
+          "Keep affected jobs paused until their schema compatibility and provider outcomes are resolved; do not replay uncertain orders."
+        ],
+        "limits": "Renaming back does not undo provider charges or refunds, remove rows created by replay, or restore time lost during the pause. Reconcile any new external transactions before another retry."
+      },
+      "unknowns": [
+        "Provider outcomes, pending transactions, refund availability, and provider idempotency behavior are not established.",
+        "Historical database routing and any unlisted paid_amount consumers are unverified.",
+        "Durable provider-supported idempotency and schema-change checks are separate follow-up work; the existing charge-before-insert flow remains vulnerable to future uncertain outcomes."
+      ],
+      "evidence": [
+        {
+          "id": "E5",
+          "quote": "2026-12-29T02:51:14Z | data_engineer | ALTER TABLE payments RENAME COLUMN amount TO paid_amount"
+        },
+        {
+          "id": "E9",
+          "quote": "\"INSERT INTO payments (order_id, region, amount, currency, status) \""
+        },
+        {
+          "id": "E10",
+          "quote": "\"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \""
+        },
+        {
+          "id": "E9",
+          "quote": "charge(batch, config)"
+        },
+        {
+          "id": "E46",
+          "quote": "300 | 0 | 0 | 0"
+        }
+      ]
+    },
+    "base": "98b890c59d552eadd9dc341002b73895153e73c1",
+    "attempts": 1,
+    "test": {
+      "outcome": "works",
+      "comparison": [
+        {
+          "what": "payments: runs",
+          "healthy": "0 of 2 runs failed",
+          "problem": "2 of 2 runs failed (column \"amount\" of relation \"payments\" does not exist\nLINE 1: INSERT INTO payments (order_id, region, amount, currency, st...\n                                                ^)",
+          "fixed": "0 of 2 runs failed",
+          "ok": true
+        },
+        {
+          "what": "shipments: runs",
+          "healthy": "0 of 2 runs failed",
+          "problem": "2 of 2 runs failed (column p.amount does not exist\nLINE 1: SELECT p.payment_id, p.region, p.amount AS declared_value FR...\n                                       ^)",
+          "fixed": "0 of 2 runs failed",
+          "ok": true
+        }
+      ],
+      "left_behind": [],
+      "new_problems": [],
+      "checks": [
+        {
+          "before": "False",
+          "after": "True",
+          "passed": true,
+          "check": "Check current schema, latest job outcomes, and both backlogs after replay."
+        }
+      ],
+      "rollback": {
+        "outcome": "restored",
+        "not_restored": [],
+        "data_not_restored": []
+      },
+      "evidence_id": "E47"
+    },
+    "risk": {
+      "level": "medium",
+      "facts": [
+        "Sandbox test of the fix: works",
+        "Sandbox test of the rollback: restored",
+        "It changes the table structure",
+        "It has a manual step that could not be tested",
+        "Downstream of the changed parts: delivery_dashboard, public.delivery_dashboard, public.shipments, shipments"
+      ]
+    },
+    "reach": [
+      "delivery_dashboard",
+      "public.delivery_dashboard",
+      "public.shipments",
+      "shipments"
+    ],
+    "files": {
+      "fix.sql": "ALTER TABLE public.payments RENAME COLUMN paid_amount TO amount;\n",
+      "rollback.sql": "ALTER TABLE public.payments RENAME COLUMN amount TO paid_amount;\n"
+    }
+  },
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-29T02:51:19Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "amount|run=502",
+        "service": "payments",
+        "order": "newest",
+        "limit": 40
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-29T02:51:19Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "limit": 15
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-29T02:51:30Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "payments"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-29T02:51:30Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "payments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-29T02:51:30Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-29T02:40:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-29T02:51:30Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "ALTER|DROP|RENAME|payments|502",
+        "service": "database",
+        "since": "2026-12-29T02:45:00Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-29T02:51:30Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "payments|INSERT INTO"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-29T02:51:30Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-29T02:51:38Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/payments.py",
+        "start": 1,
+        "end": 100
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-29T02:51:38Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py",
+        "start": 1,
+        "end": 100
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-29T02:51:38Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml",
+        "start": 1,
+        "end": 100
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-29T02:51:38Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py",
+        "start": 1,
+        "end": 120
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-29T02:51:38Z",
+      "tool": "list_changes",
+      "args": {
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-29T02:51:38Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-29T02:48:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-29T02:51:38Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "orders",
+        "since": "2026-12-29T02:48:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-29T02:51:38Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": ".*",
+        "service": "payments",
+        "since": "2026-12-29T02:50:50Z",
+        "order": "oldest",
+        "limit": 50
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-29T02:51:38Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "ops.ddl_audit"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-29T02:51:39Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "delivery_dashboard",
+        "since": "2026-12-29T02:48:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-29T02:51:47Z",
+      "tool": "get_schema",
+      "args": {
+        "name": "orders"
+      },
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-29T02:51:47Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "provider|charge|HTTP|timeout",
+        "since": "2026-12-29T02:50:50Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-29T02:51:47Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT count(*) AS unmatched_orders, count(*) FILTER (WHERE o.amount IS NULL) AS null_amounts, count(*) FILTER (WHERE o.currency IS NULL OR o.region IS NULL) AS missing_currency_or_region, min(o.amount) AS min_amount, max(o.amount) AS max_amount FROM public.orders o LEFT JOIN public.payments p USING (order_id) WHERE p.order_id IS NULL"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-29T02:51:47Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT at, db_user, command, statement FROM ops.ddl_audit ORDER BY at DESC LIMIT 20"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E23",
+      "at": "2026-12-29T02:51:47Z",
+      "tool": "read_file",
+      "args": {
+        "path": "db/migrations/001_schema.sql",
+        "start": 1,
+        "end": 100
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E24",
+      "at": "2026-12-29T02:51:47Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/delivery_dashboard.py",
+        "start": 1,
+        "end": 100
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E25",
+      "at": "2026-12-29T02:51:47Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": ".*",
+        "service": "shipments",
+        "since": "2026-12-29T02:51:00Z",
+        "order": "oldest",
+        "limit": 40
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E26",
+      "at": "2026-12-29T02:51:56Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT run_id, count(*) AS orders, count(*) FILTER (WHERE amount IS NULL OR currency IS NULL OR region IS NULL) AS missing_fields, min(amount) AS min_amount, max(amount) AS max_amount, count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.order_id = o.order_id)) AS no_payment FROM public.orders o WHERE run_id IN (497,501) GROUP BY run_id ORDER BY run_id"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E27",
+      "at": "2026-12-29T02:51:56Z",
+      "tool": "show_change",
+      "args": {
+        "change": "98b890c"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E28",
+      "at": "2026-12-29T02:51:56Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "since": "2026-12-29T02:51:00Z",
+        "limit": 10
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E29",
+      "at": "2026-12-29T02:51:56Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "payment_provider_api"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E30",
+      "at": "2026-12-29T02:51:56Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": ".*",
+        "service": "orders",
+        "since": "2026-12-29T02:51:10Z",
+        "order": "oldest",
+        "limit": 20
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E31",
+      "at": "2026-12-29T02:52:31Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "payments|amount|rename|ALTER|incident|migration",
+        "since": "2026-12-29T02:35:00Z",
+        "order": "oldest",
+        "limit": 120
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E32",
+      "at": "2026-12-29T02:52:31Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "since": "2026-12-29T02:30:00Z",
+        "limit": 50
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E33",
+      "at": "2026-12-29T02:52:31Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-28T00:00:00Z",
+        "limit": 50
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E34",
+      "at": "2026-12-29T02:52:31Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-29T02:30:00Z",
+        "limit": 50
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E35",
+      "at": "2026-12-29T02:52:35Z",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/runbook.md",
+        "start": 1,
+        "end": 100
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E36",
+      "at": "2026-12-29T02:52:35Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/calendar.yaml",
+        "start": 1,
+        "end": 100
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E37",
+      "at": "2026-12-29T02:52:35Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py",
+        "start": 1,
+        "end": 130
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E38",
+      "at": "2026-12-29T02:52:35Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "provider|HTTP|timeout|connection|maintenance",
+        "since": "2026-12-29T02:49:00Z",
+        "order": "oldest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E39",
+      "at": "2026-12-29T02:52:35Z",
+      "tool": "read_file",
+      "args": {
+        "path": "db/migrations/004_audit.sql",
+        "start": 1,
+        "end": 100
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E40",
+      "at": "2026-12-29T02:52:59Z",
+      "tool": "replay",
+      "args": {
+        "undo": "ALTER TABLE payments RENAME COLUMN amount TO paid_amount"
+      },
+      "kind": "replay",
+      "ok": true
+    },
+    {
+      "id": "E41",
+      "at": "2026-12-29T02:53:03Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E42",
+      "at": "2026-12-29T02:53:03Z",
+      "tool": "get_lineage",
+      "args": {},
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E43",
+      "at": "2026-12-29T02:53:03Z",
+      "tool": "get_job_history",
+      "args": {
+        "since": "2026-12-29T02:51:00Z",
+        "limit": 30
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E44",
+      "at": "2026-12-29T02:53:03Z",
+      "tool": "search_code",
+      "args": {
+        "pattern": "paid_amount|payments|provider|schedule"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E45",
+      "at": "2026-12-29T02:53:03Z",
+      "tool": "list_changes",
+      "args": {
+        "limit": 15
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E46",
+      "at": "2026-12-29T02:53:07Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT (SELECT count(*) FROM public.orders o WHERE NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.order_id=o.order_id)) AS unpaid_orders, (SELECT count(*) FROM public.payments p WHERE NOT EXISTS (SELECT 1 FROM public.shipments s WHERE s.payment_id=p.payment_id)) AS unshipped_payments, (SELECT count(*) FROM (SELECT order_id FROM public.payments GROUP BY order_id HAVING count(*)>1) d) AS duplicate_payment_orders, (SELECT count(*) FROM public.payments WHERE paid_amount IS NULL) AS null_paid_amount;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E47",
+      "at": "2026-12-29T02:54:11Z",
+      "tool": "fix_test",
+      "args": {
+        "changes": 1
+      },
+      "kind": "replay",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "openai/gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 15,
+    "input_tokens": 140380,
+    "cached_input_tokens": 97413,
+    "output_tokens": 8433,
+    "reasoning_tokens": 1444,
+    "total_tokens": 148813,
+    "tool_calls": 30,
+    "doubter_tool_calls": 9,
+    "planner_tool_calls": 6,
+    "seconds": 174.7,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  }
+}

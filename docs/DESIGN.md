@@ -86,7 +86,7 @@ A failed test goes back to the planner once. The package always shows the result
 
 **Gate.** Eight checks are shown as passed or not. A person approves, rejects or asks for more on the console. The decision is one added line with name, time, comment and the SHA-256 of the package files. Approve and reject are final. If the files change, the decision no longer counts. The folder is not mounted in the agent's container, and the console has no connection to the platform. An approval therefore cannot trigger anything.
 
-The [approval packages](../approval-packages/README.md) of Level 1 have an earlier, shorter form.
+Real examples: [approval packages, Level 2](../approval-packages/level-2/README.md). The [packages of Level 1](../approval-packages/README.md) have an earlier, shorter form.
 
 ## 7. Safety and privacy
 
@@ -109,7 +109,7 @@ The [approval packages](../approval-packages/README.md) of Level 1 have an earli
 
 ## 9. Testing
 
-144 automated tests that use no AI, nine good and bad repairs written by hand to test the fix judge, a blind test with the expected answers hidden from the agent, four mistakes made through the company's own pages, and a 30-minute healthy run to count false alerts. Results and their limits are in the [README](../README.md#results).
+144 automated tests that use no AI, nine good and bad repairs written by hand to test the fix judge, a blind test with the expected answers hidden from the agent, four mistakes made through the company's own pages and taken as far as the approval gate, and a 30-minute healthy run to count false alerts. Results and their limits are in the [README](../README.md#results).
 
 ## 10. Not built, on purpose
 

@@ -1,0 +1,295 @@
+{
+  "id": "payments-20261229-032329",
+  "written_at": "2026-12-29T03:26:18Z",
+  "ask": "All checks passed. Review the changes and decide.",
+  "checks": [
+    {
+      "text": "Every quote was found in the evidence",
+      "passed": true,
+      "detail": "1 attempt(s)"
+    },
+    {
+      "text": "The doubter could not disprove the cause",
+      "passed": true,
+      "detail": "survived"
+    },
+    {
+      "text": "The replay confirmed the cause",
+      "passed": true,
+      "detail": "confirmed"
+    },
+    {
+      "text": "Confidence is 75% or more",
+      "passed": true,
+      "detail": "95%"
+    },
+    {
+      "text": "Risks, impact, validation and rollback are all there",
+      "passed": true,
+      "detail": "checked by code"
+    },
+    {
+      "text": "The fix worked on a private copy",
+      "passed": true,
+      "detail": "works"
+    },
+    {
+      "text": "The rollback worked on a private copy",
+      "passed": true,
+      "detail": "restored"
+    },
+    {
+      "text": "The validation queries passed on the copy",
+      "passed": true,
+      "detail": "1 of 1"
+    }
+  ],
+  "applied": false,
+  "base": "7f0625176044af22aa126528cdcb4085b36188a7",
+  "risk": {
+    "level": "medium",
+    "facts": [
+      "Sandbox test of the fix: works",
+      "Sandbox test of the rollback: restored",
+      "It has a manual step that could not be tested",
+      "It changes 2 files",
+      "Downstream of the changed parts: delivery_dashboard, public.delivery_dashboard, public.payments, public.shipments, shipments"
+    ]
+  },
+  "plan": {
+    "summary": "Restore the payments amount lookup and process the unpaid backlog after checking the provider for existing charges. Add a focused mapper regression test.",
+    "why_this_way": "The mapper fails before charging, and the normal jobs already select unpaid orders and unshipped payments. Directly inserting payment rows would not charge the provider and could hide discrepancies or cause duplicate charges.",
+    "changes": [
+      {
+        "kind": "manual_step",
+        "purpose": "Prevent automatic or overlapping charges while checking provider state.",
+        "component": "payments",
+        "path": null,
+        "old_text": null,
+        "new_text": null,
+        "statement": null,
+        "rollback": null,
+        "no_rollback_reason": null,
+        "instructions": "Pause the pipeline schedule, including orders, and wait for all in-flight jobs to finish. Compare every order without a payment row with provider charge records using the order reference, amount and currency. If any is already charged or the provider state cannot be verified, stop and reconcile it with the provider and database owners before any replay; do not charge it again. Confirm there are no other payment job instances running."
+      },
+      {
+        "kind": "edit_file",
+        "purpose": "Restore the previously working order amount lookup.",
+        "component": "payments",
+        "path": "jobs/payments.py",
+        "old_text": "def to_payment(order):\n    amount = order[\"amout\"]\n",
+        "new_text": "def to_payment(order):\n    amount = order.get(\"amount\")\n",
+        "statement": null,
+        "rollback": null,
+        "no_rollback_reason": null,
+        "instructions": null
+      },
+      {
+        "kind": "edit_file",
+        "purpose": "Check the mapper against the actual order field names.",
+        "component": "payments",
+        "path": "tests/test_payments.py",
+        "old_text": "",
+        "new_text": "import unittest\nfrom decimal import Decimal\n\nfrom jobs.payments import to_payment\n\n\nclass PaymentMappingTest(unittest.TestCase):\n    def test_maps_order_amount(self):\n        order = {\"order_id\": 1, \"region\": \"north\", \"amount\": Decimal(\"12.34\"), \"currency\": \"USD\"}\n        self.assertEqual(to_payment(order), {\n            \"order_id\": 1, \"region\": \"north\", \"amount\": 12.34, \"currency\": \"USD\"\n        })\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+        "statement": null,
+        "rollback": null,
+        "no_rollback_reason": null,
+        "instructions": null
+      },
+      {
+        "kind": "manual_step",
+        "purpose": "Deploy the fix and recover pending work without concurrent replay.",
+        "component": "payments",
+        "path": null,
+        "old_text": null,
+        "new_text": null,
+        "statement": null,
+        "rollback": null,
+        "no_rollback_reason": null,
+        "instructions": "Run python -m unittest discover -s tests and deploy the corrected code to the actual job runtime; verify that runtime uses the corrected file. With the scheduler still paused, run payments serially until no unpaid orders remain, then run shipments serially until no payments are unshipped, and run delivery_dashboard once. Check provider results and job status after each run; stop and reconcile before retrying any failed or ambiguous charge. Validate the drained backlog, then resume the normal schedule."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "A charge may exist at the provider without a database payment, or a replay may fail after the provider accepts a charge; an unchecked retry could charge twice.",
+        "likelihood": "medium",
+        "effect": "high",
+        "reduced_by": "Pause and drain in-flight work, reconcile provider references before replay, run one payment job at a time, and stop to reconcile any ambiguous result before retrying."
+      },
+      {
+        "risk": "The backlog can exceed a job's per-run limit or new work can arrive during recovery.",
+        "likelihood": "high",
+        "effect": "medium",
+        "reduced_by": "Pause the schedule and repeat serial payment and shipment runs until the backlog checks are clear before resuming."
+      }
+    ],
+    "impact": {
+      "components": [
+        {
+          "component": "payments",
+          "effect": "The mapper currently fails before calling the provider; the repair changes its amount lookup and replays pending orders.",
+          "basis": "observed",
+          "evidence": [
+            {
+              "id": "E5",
+              "quote": "            batch = [to_payment(o) for o in orders[start:start + size]]"
+            },
+            {
+              "id": "E5",
+              "quote": "            charge(batch, config)"
+            },
+            {
+              "id": "E30",
+              "quote": "526 | payments | 2026-12-29T03:24:59Z | 2026-12-29T03:24:59Z | failed | 200 | 0 | 'amout' | 7f06251"
+            }
+          ]
+        },
+        {
+          "component": "public.payments",
+          "effect": "Successful replay adds payment records for previously unpaid orders.",
+          "basis": "inferred",
+          "evidence": [
+            {
+              "id": "E5",
+              "quote": "                \"INSERT INTO payments (order_id, region, amount, currency, status) \""
+            }
+          ]
+        },
+        {
+          "component": "shipments",
+          "effect": "Shipment runs will dispatch the newly paid orders.",
+          "basis": "inferred",
+          "evidence": [
+            {
+              "id": "E18",
+              "quote": "            \"LEFT JOIN shipments s USING (payment_id) WHERE s.payment_id IS NULL \""
+            }
+          ]
+        },
+        {
+          "component": "delivery_dashboard",
+          "effect": "A fresh snapshot will reflect recovered shipments within its rolling window.",
+          "basis": "inferred",
+          "evidence": [
+            {
+              "id": "E19",
+              "quote": "            \"WHERE shipped_at > now() - make_interval(mins => %s) GROUP BY region\", (window,)).fetchall()"
+            }
+          ]
+        },
+        {
+          "component": "orders",
+          "effect": "New order processing is temporarily paused during reconciliation and backlog recovery.",
+          "basis": "inferred",
+          "evidence": [
+            {
+              "id": "E31",
+              "quote": "The pipeline runs on the schedule in `config/platform.yaml`: orders, payments, shipments, delivery_dashboard."
+            }
+          ]
+        }
+      ],
+      "while_applying": "The pipeline is paused; new orders and deliveries are delayed. Backlog charges and shipments are processed in serial runs before the schedule resumes.",
+      "stored_data": "Existing rows are not edited or deleted. Recovery adds payments, shipments and a fresh dashboard snapshot; earlier dashboard snapshots and failed run history remain unchanged."
+    },
+    "validation": [
+      {
+        "check": "Before replay, compare the unpaid-order count and provider records. At the last observed database check there were 297 unpaid orders, zero unshipped payments and zero orders with duplicate payment rows; counts may have grown.",
+        "expected": "Every currently unpaid order is confirmed uncharged at the provider; otherwise stop for reconciliation.",
+        "query": null
+      },
+      {
+        "check": "Run the mapper regression test and inspect the deployed runtime file.",
+        "expected": "The test passes and the runtime mapper reads the amount field.",
+        "query": null
+      },
+      {
+        "check": "With the scheduler paused after recovery, check that all orders have exactly one payment and each payment has exactly one shipment; the latest payments and shipments runs must have succeeded.",
+        "expected": "A single true. Historical failed runs do not affect this check.",
+        "query": "SELECT NOT EXISTS (SELECT 1 FROM public.orders o WHERE (SELECT count(*) FROM public.payments p WHERE p.order_id = o.order_id) <> 1) AND NOT EXISTS (SELECT 1 FROM public.payments p WHERE (SELECT count(*) FROM public.shipments s WHERE s.payment_id = p.payment_id) <> 1) AND COALESCE((SELECT status = 'success' FROM ops.job_runs WHERE job = 'payments' ORDER BY run_id DESC LIMIT 1), false) AND COALESCE((SELECT status = 'success' FROM ops.job_runs WHERE job = 'shipments' ORDER BY run_id DESC LIMIT 1), false) AS healthy;"
+      },
+      {
+        "check": "Check the latest delivery dashboard run and compare its regional totals with shipments in the configured rolling window.",
+        "expected": "The run succeeds and its latest snapshot matches the rolling-window shipment counts and values.",
+        "query": null
+      }
+    ],
+    "rollback": {
+      "when": "Stop if the corrected runtime fails, creates incorrect mappings, or provider and database charge records disagree.",
+      "steps": [
+        "Pause the schedule and wait for in-flight work to stop; do not retry ambiguous charges.",
+        "Revert the payment mapper and remove the added test by reversing the file edits, then redeploy the previous code.",
+        "Reconcile all charges and shipments already made with the provider and database owners before deciding how to resume; the old mapper will still fail and must not be used for replay."
+      ],
+      "limits": "Reverting code cannot undo provider charges, dispatched shipments, appended database rows, or prior dashboard snapshots; refunds or other external corrections require separate reconciliation."
+    },
+    "unknowns": [
+      "Provider-side charge state has not been independently checked; any mismatches need a separately approved reconciliation before replay.",
+      "The recorded code version comes from Git HEAD, not a verified runtime artifact.",
+      "The provider-call-before-insert design can leave an accepted charge without a payment row after an ambiguous failure; addressing that separate reliability issue is outside this repair.",
+      "Historical dashboard snapshots are not reconstructed; confirm whether historical reporting requires a separate correction."
+    ],
+    "evidence": [
+      {
+        "id": "E10",
+        "quote": "+    amount = order[\"amout\"]"
+      },
+      {
+        "id": "E10",
+        "quote": "-    amount = order.get(\"amount\")"
+      },
+      {
+        "id": "E33",
+        "quote": "297 | 0 | 0"
+      },
+      {
+        "id": "E20",
+        "quote": "  max_per_run: 200"
+      },
+      {
+        "id": "E5",
+        "quote": "            charge(batch, config)"
+      },
+      {
+        "id": "E18",
+        "quote": "            \"LEFT JOIN shipments s USING (payment_id) WHERE s.payment_id IS NULL \""
+      }
+    ]
+  },
+  "test": {
+    "outcome": "works",
+    "comparison": [
+      {
+        "what": "payments: runs",
+        "healthy": "0 of 2 runs failed",
+        "problem": "2 of 2 runs failed ('amout')",
+        "fixed": "0 of 2 runs failed",
+        "ok": true
+      }
+    ],
+    "left_behind": [],
+    "new_problems": [],
+    "checks": [
+      {
+        "before": "False",
+        "after": "True",
+        "passed": true,
+        "check": "With the scheduler paused after recovery, check that all orders have exactly one payment and each payment has exactly one shipment; the latest payments and shipments runs must have succeeded."
+      }
+    ],
+    "rollback": {
+      "outcome": "restored",
+      "not_restored": [],
+      "data_not_restored": []
+    },
+    "rows_changed": [],
+    "evidence_id": "E34"
+  },
+  "reach": [
+    "delivery_dashboard",
+    "public.delivery_dashboard",
+    "public.payments",
+    "public.shipments",
+    "shipments"
+  ]
+}

@@ -369,6 +369,7 @@ class Investigation:
         if ready:
             try:
                 result["package"] = package.write(self.dir / "approval", result)
+                report.write_json(self.dir / "diagnosis.json", result)
             except Exception as exc:
                 self.trace.write("error", message=f"No approval package: {self.masker.text(exc)[:200]}")
         self.trace.write("diagnosis", **final, **{k: result[k] for k in ("confidence", "doubter", "replay", "causal_path", "lineage", "remediation")},

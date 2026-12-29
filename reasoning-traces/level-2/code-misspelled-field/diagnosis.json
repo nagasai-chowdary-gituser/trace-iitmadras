@@ -1,0 +1,1119 @@
+{
+  "id": "payments-20261229-032329",
+  "error": null,
+  "signal": {
+    "id": "payments-20261229-032329",
+    "detected_at": "2026-12-29T03:23:29Z",
+    "detected_by": "watcher",
+    "source": "log_error",
+    "entity": "payments",
+    "symptom": "error in the log",
+    "observed": "2026-12-29T03:23:29Z ERROR payments run=502 'amout'",
+    "also_seen": [
+      {
+        "source": "job_status",
+        "entity": "payments",
+        "symptom": "job run did not succeed",
+        "observed": "status failed at 2026-12-29T03:23:29Z"
+      }
+    ]
+  },
+  "triage": {
+    "assessment": "real_incident",
+    "domain": "data_pipeline_failure",
+    "severity": "high",
+    "reason": "Payments run 502 failed with error 'amout' and produced zero rows after receiving 35; the prior run succeeded (E1, E2). The cause is not yet established."
+  },
+  "diagnosis": {
+    "verdict": "real_incident",
+    "domain": "framework_or_application_code_defect",
+    "severity": "high",
+    "title": "Payment mapping typo prevents charges and shipments",
+    "summary": "A payments code change introduced a misspelled order field, causing payment runs to fail before charging. Orders accumulated without payments or shipments, although downstream jobs continued to report success.",
+    "symptom_component": "payments",
+    "root_cause": {
+      "statement": "Commit 7f06251 changed the payments mapper to access nonexistent order key 'amout', causing a missing-key error before payment batches are charged.",
+      "component": "payments",
+      "change_ref": "7f06251",
+      "evidence": [
+        {
+          "id": "E10",
+          "quote": "-    amount = order.get(\"amount\")"
+        },
+        {
+          "id": "E10",
+          "quote": "+    amount = order[\"amout\"]"
+        },
+        {
+          "id": "E6",
+          "quote": "region text not null, amount numeric(12,2) not null, currency text not null"
+        },
+        {
+          "id": "E5",
+          "quote": "            batch = [to_payment(o) for o in orders[start:start + size]]"
+        },
+        {
+          "id": "E1",
+          "quote": "2026-12-29T03:23:29Z ERROR payments run=502 'amout'"
+        }
+      ]
+    },
+    "last_good": {
+      "time": "2026-12-29T03:23:15Z",
+      "evidence_id": "E2"
+    },
+    "first_bad": {
+      "time": "2026-12-29T03:23:29Z",
+      "evidence_id": "E2"
+    },
+    "causal_chain": [
+      {
+        "step": "The orders job produced 35 orders for the failing cycle, all with amount and currency values.",
+        "component": "public.orders",
+        "evidence": [
+          {
+            "id": "E7",
+            "quote": "501 | orders | 2026-12-29T03:23:28Z | 2026-12-29T03:23:29Z | success | 0 | 35"
+          },
+          {
+            "id": "E11",
+            "quote": "501 | 35 | 35 | 35 | 432.35 | 4967.74"
+          }
+        ]
+      },
+      {
+        "step": "The new payments mapper accesses 'amout' instead of the existing 'amount' field before calling the provider, causing the missing-key error and zero output.",
+        "component": "payments",
+        "evidence": [
+          {
+            "id": "E10",
+            "quote": "+    amount = order[\"amout\"]"
+          },
+          {
+            "id": "E5",
+            "quote": "            batch = [to_payment(o) for o in orders[start:start + size]]"
+          },
+          {
+            "id": "E5",
+            "quote": "            charge(batch, config)"
+          },
+          {
+            "id": "E16",
+            "quote": "502 | payments | 2026-12-29T03:23:29Z | 2026-12-29T03:23:29Z | failed | 35 | 0 | 'amout' | 7f06251"
+          }
+        ]
+      },
+      {
+        "step": "The affected order batches have no payment records, leaving nothing for shipments to dispatch.",
+        "component": "public.payments",
+        "evidence": [
+          {
+            "id": "E17",
+            "quote": "501 | 35 | 0 | 0"
+          },
+          {
+            "id": "E17",
+            "quote": "505 | 40 | 0 | 0"
+          },
+          {
+            "id": "E18",
+            "quote": "            \"LEFT JOIN shipments s USING (payment_id) WHERE s.payment_id IS NULL \""
+          },
+          {
+            "id": "E13",
+            "quote": "503 | shipments | 2026-12-29T03:23:30Z | 2026-12-29T03:23:30Z | success | 0 | 0"
+          }
+        ]
+      }
+    ],
+    "timeline": [
+      {
+        "time": "2026-12-29T03:23:15Z",
+        "event": "Payments run 498 finished successfully with 35 input and 35 output rows.",
+        "role": "context",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-29T03:23:26Z",
+        "event": "Commit 7f06251 changed the payments mapping.",
+        "role": "cause",
+        "evidence_id": "E4"
+      },
+      {
+        "time": "2026-12-29T03:23:29Z",
+        "event": "Orders run 501 completed with 35 orders; payments run 502 failed with the 'amout' error and zero output.",
+        "role": "effect",
+        "evidence_id": "E2"
+      },
+      {
+        "time": "2026-12-29T03:23:30Z",
+        "event": "Shipments run 503 succeeded but processed no rows.",
+        "role": "effect",
+        "evidence_id": "E13"
+      },
+      {
+        "time": "2026-12-29T03:23:44Z",
+        "event": "Payments run 506 failed with the same error after reading 75 rows.",
+        "role": "effect",
+        "evidence_id": "E16"
+      }
+    ],
+    "hypotheses": [
+      {
+        "statement": "The payments mapping change introduced a misspelled field lookup.",
+        "status": "confirmed",
+        "reason": "The diff replaces the valid amount lookup with 'amout'; the orders schema has amount, and the observed error matches the new key.",
+        "evidence_ids": [
+          "E10",
+          "E6",
+          "E16"
+        ]
+      },
+      {
+        "statement": "Upstream orders or the provider contract changed and removed a previously valid field.",
+        "status": "rejected",
+        "reason": "The failing-cycle orders contain populated amount and currency fields, and the mapper fails before the provider call.",
+        "evidence_ids": [
+          "E11",
+          "E6",
+          "E5",
+          "E16"
+        ]
+      },
+      {
+        "statement": "A configuration, permissions, or provider outage independently caused this failure.",
+        "status": "rejected",
+        "reason": "The job read 35 orders, the failing lookup occurs before the provider call, and the matching code change explains the exact error; no database changes were recorded in the checked period.",
+        "evidence_ids": [
+          "E16",
+          "E5",
+          "E10",
+          "E12",
+          "E21"
+        ]
+      }
+    ],
+    "downstream_impact": [
+      {
+        "component": "public.payments",
+        "impact": "The two observed affected order batches comprise 75 orders with no corresponding payment records.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E17",
+            "quote": "501 | 35 | 0 | 0"
+          },
+          {
+            "id": "E17",
+            "quote": "505 | 40 | 0 | 0"
+          }
+        ]
+      },
+      {
+        "component": "shipments",
+        "impact": "The affected orders have no shipment records, and subsequent shipment runs processed zero rows despite reporting success.",
+        "basis": "observed",
+        "evidence": [
+          {
+            "id": "E17",
+            "quote": "501 | 35 | 0 | 0"
+          },
+          {
+            "id": "E17",
+            "quote": "505 | 40 | 0 | 0"
+          },
+          {
+            "id": "E13",
+            "quote": "503 | shipments | 2026-12-29T03:23:30Z | 2026-12-29T03:23:30Z | success | 0 | 0"
+          }
+        ]
+      },
+      {
+        "component": "delivery_dashboard",
+        "impact": "Snapshots will omit these orders until their payments and shipments are processed; the dashboard job itself continued to succeed.",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "E17",
+            "quote": "501 | 35 | 0 | 0"
+          },
+          {
+            "id": "E19",
+            "quote": "            \"SELECT region, count(*) AS parcels, sum(insured_value) AS total FROM shipments \""
+          },
+          {
+            "id": "E14",
+            "quote": "504 | delivery_dashboard | 2026-12-29T03:23:31Z | 2026-12-29T03:23:31Z | success | 750 | 4"
+          }
+        ]
+      }
+    ],
+    "missing_evidence": [],
+    "recommended_fix": "Correct the mapper to use the 'amount' field, add a regression test using an orders row, and reprocess pending orders after checking payment-provider and database state."
+  },
+  "confidence": {
+    "score": 0.95,
+    "level": "high",
+    "factors": [
+      {
+        "factor": "Independent kinds of evidence",
+        "points": 0.25,
+        "out_of": 0.25,
+        "why": "change, code, data, job_history, logs, schema"
+      },
+      {
+        "factor": "The change fits the start of the incident",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "the change falls between the last good and the first bad observation"
+      },
+      {
+        "factor": "Cause is upstream of the symptom",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "same component"
+      },
+      {
+        "factor": "Other explanations ruled out",
+        "points": 0.15,
+        "out_of": 0.15,
+        "why": "2 rejected with evidence, 0 still open"
+      },
+      {
+        "factor": "Survived the doubter",
+        "points": 0.1,
+        "out_of": 0.1,
+        "why": "survived"
+      },
+      {
+        "factor": "Replay proof",
+        "points": 0.2,
+        "out_of": 0.2,
+        "why": "confirmed"
+      },
+      {
+        "factor": "Upper limit",
+        "points": 0,
+        "out_of": 0,
+        "why": "never above 95%, because evidence is not certainty"
+      }
+    ]
+  },
+  "evidence_check": {
+    "passed": true,
+    "attempts": 1,
+    "problems": []
+  },
+  "doubter": {
+    "outcome": "survived",
+    "tested": [
+      {
+        "point": "Mechanism and input shape",
+        "result": "The change substitutes the nonexistent amout key; orders are selected as dictionary rows, and the lookup happens before the provider call."
+      },
+      {
+        "point": "Timing and competing changes",
+        "result": "The last preceding payment run succeeded on the prior version; all five observed subsequent runs failed on the changed version with the same error. The change history lists no other recent commit or database change."
+      },
+      {
+        "point": "Downstream impact",
+        "result": "An independent order-to-payment-to-shipment aggregate shows five affected order batches totaling 189 orders, none with corresponding payment or shipment records."
+      }
+    ],
+    "strongest_objection": "The recorded code version is obtained from Git HEAD, not a captured runtime artifact, and no independent provider-side charge records were checked. The exact exception, input shape and execution order nevertheless strongly support the diagnosis; provider state should be checked before replay.",
+    "reason": "The independent checks support the proposed typo mechanism, its timing, and the observed backlog; they do not reveal a better competing cause.",
+    "evidence": [
+      {
+        "id": "E10",
+        "quote": "+    amount = order[\"amout\"]"
+      },
+      {
+        "id": "E23",
+        "quote": "jobs/common.py:44:                            password=os.environ[\"DB_SERVICE_PASSWORD\"], row_factory=dict_row, autocommit=True)"
+      },
+      {
+        "id": "E26",
+        "quote": "amount"
+      },
+      {
+        "id": "E5",
+        "quote": "jobs/payments.py:43:             batch = [to_payment(o) for o in orders[start:start + size]]"
+      },
+      {
+        "id": "E5",
+        "quote": "jobs/payments.py:44:             charge(batch, config)"
+      },
+      {
+        "id": "E24",
+        "quote": "498 | payments | 2026-12-29T03:23:14Z | 2026-12-29T03:23:15Z | success | 35 | 35 | NULL | 4740fc3"
+      },
+      {
+        "id": "E24",
+        "quote": "518 | payments | 2026-12-29T03:24:29Z | 2026-12-29T03:24:29Z | failed | 189 | 0 | 'amout' | 7f06251"
+      },
+      {
+        "id": "E25",
+        "quote": "517 | 34 | 0 | 0"
+      },
+      {
+        "id": "E23",
+        "quote": "jobs/common.py:26:     return subprocess.run([\"git\", \"-C\", str(ROOT), \"rev-parse\", \"--short\", \"HEAD\"],"
+      }
+    ]
+  },
+  "replay": {
+    "outcome": "confirmed",
+    "comparison": [
+      {
+        "what": "orders: failed runs",
+        "with_change": "0 of 2",
+        "without_change": "0 of 2"
+      },
+      {
+        "what": "orders: rows per run",
+        "with_change": 39,
+        "without_change": 37
+      },
+      {
+        "what": "payments: failed runs",
+        "with_change": "2 of 2 ('amout')",
+        "without_change": "0 of 2"
+      }
+    ],
+    "evidence_id": "E28"
+  },
+  "lineage": [
+    [
+      "delivery_dashboard",
+      "public.delivery_dashboard"
+    ],
+    [
+      "orders",
+      "public.orders"
+    ],
+    [
+      "payment_provider_api",
+      "payments"
+    ],
+    [
+      "payments",
+      "public.payments"
+    ],
+    [
+      "public.orders",
+      "payments"
+    ],
+    [
+      "public.payments",
+      "shipments"
+    ],
+    [
+      "public.shipments",
+      "delivery_dashboard"
+    ],
+    [
+      "shipments",
+      "public.shipments"
+    ]
+  ],
+  "causal_path": [
+    "payments",
+    "public.payments"
+  ],
+  "missing_evidence": [],
+  "remediation": {
+    "status": "ready",
+    "plan": {
+      "summary": "Restore the payments amount lookup and process the unpaid backlog after checking the provider for existing charges. Add a focused mapper regression test.",
+      "why_this_way": "The mapper fails before charging, and the normal jobs already select unpaid orders and unshipped payments. Directly inserting payment rows would not charge the provider and could hide discrepancies or cause duplicate charges.",
+      "changes": [
+        {
+          "kind": "manual_step",
+          "purpose": "Prevent automatic or overlapping charges while checking provider state.",
+          "component": "payments",
+          "path": null,
+          "old_text": null,
+          "new_text": null,
+          "statement": null,
+          "rollback": null,
+          "no_rollback_reason": null,
+          "instructions": "Pause the pipeline schedule, including orders, and wait for all in-flight jobs to finish. Compare every order without a payment row with provider charge records using the order reference, amount and currency. If any is already charged or the provider state cannot be verified, stop and reconcile it with the provider and database owners before any replay; do not charge it again. Confirm there are no other payment job instances running."
+        },
+        {
+          "kind": "edit_file",
+          "purpose": "Restore the previously working order amount lookup.",
+          "component": "payments",
+          "path": "jobs/payments.py",
+          "old_text": "def to_payment(order):\n    amount = order[\"amout\"]\n",
+          "new_text": "def to_payment(order):\n    amount = order.get(\"amount\")\n",
+          "statement": null,
+          "rollback": null,
+          "no_rollback_reason": null,
+          "instructions": null
+        },
+        {
+          "kind": "edit_file",
+          "purpose": "Check the mapper against the actual order field names.",
+          "component": "payments",
+          "path": "tests/test_payments.py",
+          "old_text": "",
+          "new_text": "import unittest\nfrom decimal import Decimal\n\nfrom jobs.payments import to_payment\n\n\nclass PaymentMappingTest(unittest.TestCase):\n    def test_maps_order_amount(self):\n        order = {\"order_id\": 1, \"region\": \"north\", \"amount\": Decimal(\"12.34\"), \"currency\": \"USD\"}\n        self.assertEqual(to_payment(order), {\n            \"order_id\": 1, \"region\": \"north\", \"amount\": 12.34, \"currency\": \"USD\"\n        })\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+          "statement": null,
+          "rollback": null,
+          "no_rollback_reason": null,
+          "instructions": null
+        },
+        {
+          "kind": "manual_step",
+          "purpose": "Deploy the fix and recover pending work without concurrent replay.",
+          "component": "payments",
+          "path": null,
+          "old_text": null,
+          "new_text": null,
+          "statement": null,
+          "rollback": null,
+          "no_rollback_reason": null,
+          "instructions": "Run python -m unittest discover -s tests and deploy the corrected code to the actual job runtime; verify that runtime uses the corrected file. With the scheduler still paused, run payments serially until no unpaid orders remain, then run shipments serially until no payments are unshipped, and run delivery_dashboard once. Check provider results and job status after each run; stop and reconcile before retrying any failed or ambiguous charge. Validate the drained backlog, then resume the normal schedule."
+        }
+      ],
+      "risks": [
+        {
+          "risk": "A charge may exist at the provider without a database payment, or a replay may fail after the provider accepts a charge; an unchecked retry could charge twice.",
+          "likelihood": "medium",
+          "effect": "high",
+          "reduced_by": "Pause and drain in-flight work, reconcile provider references before replay, run one payment job at a time, and stop to reconcile any ambiguous result before retrying."
+        },
+        {
+          "risk": "The backlog can exceed a job's per-run limit or new work can arrive during recovery.",
+          "likelihood": "high",
+          "effect": "medium",
+          "reduced_by": "Pause the schedule and repeat serial payment and shipment runs until the backlog checks are clear before resuming."
+        }
+      ],
+      "impact": {
+        "components": [
+          {
+            "component": "payments",
+            "effect": "The mapper currently fails before calling the provider; the repair changes its amount lookup and replays pending orders.",
+            "basis": "observed",
+            "evidence": [
+              {
+                "id": "E5",
+                "quote": "            batch = [to_payment(o) for o in orders[start:start + size]]"
+              },
+              {
+                "id": "E5",
+                "quote": "            charge(batch, config)"
+              },
+              {
+                "id": "E30",
+                "quote": "526 | payments | 2026-12-29T03:24:59Z | 2026-12-29T03:24:59Z | failed | 200 | 0 | 'amout' | 7f06251"
+              }
+            ]
+          },
+          {
+            "component": "public.payments",
+            "effect": "Successful replay adds payment records for previously unpaid orders.",
+            "basis": "inferred",
+            "evidence": [
+              {
+                "id": "E5",
+                "quote": "                \"INSERT INTO payments (order_id, region, amount, currency, status) \""
+              }
+            ]
+          },
+          {
+            "component": "shipments",
+            "effect": "Shipment runs will dispatch the newly paid orders.",
+            "basis": "inferred",
+            "evidence": [
+              {
+                "id": "E18",
+                "quote": "            \"LEFT JOIN shipments s USING (payment_id) WHERE s.payment_id IS NULL \""
+              }
+            ]
+          },
+          {
+            "component": "delivery_dashboard",
+            "effect": "A fresh snapshot will reflect recovered shipments within its rolling window.",
+            "basis": "inferred",
+            "evidence": [
+              {
+                "id": "E19",
+                "quote": "            \"WHERE shipped_at > now() - make_interval(mins => %s) GROUP BY region\", (window,)).fetchall()"
+              }
+            ]
+          },
+          {
+            "component": "orders",
+            "effect": "New order processing is temporarily paused during reconciliation and backlog recovery.",
+            "basis": "inferred",
+            "evidence": [
+              {
+                "id": "E31",
+                "quote": "The pipeline runs on the schedule in `config/platform.yaml`: orders, payments, shipments, delivery_dashboard."
+              }
+            ]
+          }
+        ],
+        "while_applying": "The pipeline is paused; new orders and deliveries are delayed. Backlog charges and shipments are processed in serial runs before the schedule resumes.",
+        "stored_data": "Existing rows are not edited or deleted. Recovery adds payments, shipments and a fresh dashboard snapshot; earlier dashboard snapshots and failed run history remain unchanged."
+      },
+      "validation": [
+        {
+          "check": "Before replay, compare the unpaid-order count and provider records. At the last observed database check there were 297 unpaid orders, zero unshipped payments and zero orders with duplicate payment rows; counts may have grown.",
+          "expected": "Every currently unpaid order is confirmed uncharged at the provider; otherwise stop for reconciliation.",
+          "query": null
+        },
+        {
+          "check": "Run the mapper regression test and inspect the deployed runtime file.",
+          "expected": "The test passes and the runtime mapper reads the amount field.",
+          "query": null
+        },
+        {
+          "check": "With the scheduler paused after recovery, check that all orders have exactly one payment and each payment has exactly one shipment; the latest payments and shipments runs must have succeeded.",
+          "expected": "A single true. Historical failed runs do not affect this check.",
+          "query": "SELECT NOT EXISTS (SELECT 1 FROM public.orders o WHERE (SELECT count(*) FROM public.payments p WHERE p.order_id = o.order_id) <> 1) AND NOT EXISTS (SELECT 1 FROM public.payments p WHERE (SELECT count(*) FROM public.shipments s WHERE s.payment_id = p.payment_id) <> 1) AND COALESCE((SELECT status = 'success' FROM ops.job_runs WHERE job = 'payments' ORDER BY run_id DESC LIMIT 1), false) AND COALESCE((SELECT status = 'success' FROM ops.job_runs WHERE job = 'shipments' ORDER BY run_id DESC LIMIT 1), false) AS healthy;"
+        },
+        {
+          "check": "Check the latest delivery dashboard run and compare its regional totals with shipments in the configured rolling window.",
+          "expected": "The run succeeds and its latest snapshot matches the rolling-window shipment counts and values.",
+          "query": null
+        }
+      ],
+      "rollback": {
+        "when": "Stop if the corrected runtime fails, creates incorrect mappings, or provider and database charge records disagree.",
+        "steps": [
+          "Pause the schedule and wait for in-flight work to stop; do not retry ambiguous charges.",
+          "Revert the payment mapper and remove the added test by reversing the file edits, then redeploy the previous code.",
+          "Reconcile all charges and shipments already made with the provider and database owners before deciding how to resume; the old mapper will still fail and must not be used for replay."
+        ],
+        "limits": "Reverting code cannot undo provider charges, dispatched shipments, appended database rows, or prior dashboard snapshots; refunds or other external corrections require separate reconciliation."
+      },
+      "unknowns": [
+        "Provider-side charge state has not been independently checked; any mismatches need a separately approved reconciliation before replay.",
+        "The recorded code version comes from Git HEAD, not a verified runtime artifact.",
+        "The provider-call-before-insert design can leave an accepted charge without a payment row after an ambiguous failure; addressing that separate reliability issue is outside this repair.",
+        "Historical dashboard snapshots are not reconstructed; confirm whether historical reporting requires a separate correction."
+      ],
+      "evidence": [
+        {
+          "id": "E10",
+          "quote": "+    amount = order[\"amout\"]"
+        },
+        {
+          "id": "E10",
+          "quote": "-    amount = order.get(\"amount\")"
+        },
+        {
+          "id": "E33",
+          "quote": "297 | 0 | 0"
+        },
+        {
+          "id": "E20",
+          "quote": "  max_per_run: 200"
+        },
+        {
+          "id": "E5",
+          "quote": "            charge(batch, config)"
+        },
+        {
+          "id": "E18",
+          "quote": "            \"LEFT JOIN shipments s USING (payment_id) WHERE s.payment_id IS NULL \""
+        }
+      ]
+    },
+    "base": "7f0625176044af22aa126528cdcb4085b36188a7",
+    "attempts": 1,
+    "test": {
+      "outcome": "works",
+      "comparison": [
+        {
+          "what": "payments: runs",
+          "healthy": "0 of 2 runs failed",
+          "problem": "2 of 2 runs failed ('amout')",
+          "fixed": "0 of 2 runs failed",
+          "ok": true
+        }
+      ],
+      "left_behind": [],
+      "new_problems": [],
+      "checks": [
+        {
+          "before": "False",
+          "after": "True",
+          "passed": true,
+          "check": "With the scheduler paused after recovery, check that all orders have exactly one payment and each payment has exactly one shipment; the latest payments and shipments runs must have succeeded."
+        }
+      ],
+      "rollback": {
+        "outcome": "restored",
+        "not_restored": [],
+        "data_not_restored": []
+      },
+      "rows_changed": [],
+      "evidence_id": "E34"
+    },
+    "risk": {
+      "level": "medium",
+      "facts": [
+        "Sandbox test of the fix: works",
+        "Sandbox test of the rollback: restored",
+        "It has a manual step that could not be tested",
+        "It changes 2 files",
+        "Downstream of the changed parts: delivery_dashboard, public.delivery_dashboard, public.payments, public.shipments, shipments"
+      ]
+    },
+    "reach": [
+      "delivery_dashboard",
+      "public.delivery_dashboard",
+      "public.payments",
+      "public.shipments",
+      "shipments"
+    ],
+    "files": {
+      "fix.patch": "--- a/jobs/payments.py\n+++ b/jobs/payments.py\n@@ -20,7 +20,7 @@\n \n \n def to_payment(order):\n-    amount = order[\"amout\"]\n+    amount = order.get(\"amount\")\n     return {\n         \"order_id\": order[\"order_id\"],\n         \"region\": order[\"region\"],\n--- /dev/null\n+++ b/tests/test_payments.py\n@@ -0,0 +1,16 @@\n+import unittest\n+from decimal import Decimal\n+\n+from jobs.payments import to_payment\n+\n+\n+class PaymentMappingTest(unittest.TestCase):\n+    def test_maps_order_amount(self):\n+        order = {\"order_id\": 1, \"region\": \"north\", \"amount\": Decimal(\"12.34\"), \"currency\": \"USD\"}\n+        self.assertEqual(to_payment(order), {\n+            \"order_id\": 1, \"region\": \"north\", \"amount\": 12.34, \"currency\": \"USD\"\n+        })\n+\n+\n+if __name__ == \"__main__\":\n+    unittest.main()\n",
+      "rollback.patch": "--- a/jobs/payments.py\n+++ b/jobs/payments.py\n@@ -20,7 +20,7 @@\n \n \n def to_payment(order):\n-    amount = order.get(\"amount\")\n+    amount = order[\"amout\"]\n     return {\n         \"order_id\": order[\"order_id\"],\n         \"region\": order[\"region\"],\n--- a/tests/test_payments.py\n+++ /dev/null\n@@ -1,16 +0,0 @@\n-import unittest\n-from decimal import Decimal\n-\n-from jobs.payments import to_payment\n-\n-\n-class PaymentMappingTest(unittest.TestCase):\n-    def test_maps_order_amount(self):\n-        order = {\"order_id\": 1, \"region\": \"north\", \"amount\": Decimal(\"12.34\"), \"currency\": \"USD\"}\n-        self.assertEqual(to_payment(order), {\n-            \"order_id\": 1, \"region\": \"north\", \"amount\": 12.34, \"currency\": \"USD\"\n-        })\n-\n-\n-if __name__ == \"__main__\":\n-    unittest.main()\n"
+    }
+  },
+  "evidence_index": [
+    {
+      "id": "E1",
+      "at": "2026-12-29T03:23:33Z",
+      "tool": "search_logs",
+      "args": {
+        "service": "payments",
+        "order": "newest",
+        "limit": 30
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E2",
+      "at": "2026-12-29T03:23:33Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E3",
+      "at": "2026-12-29T03:23:33Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "payments"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E4",
+      "at": "2026-12-29T03:23:48Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-29T03:20:00Z",
+        "limit": 40
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E5",
+      "at": "2026-12-29T03:23:48Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/payments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E6",
+      "at": "2026-12-29T03:23:48Z",
+      "tool": "get_schema",
+      "args": {},
+      "kind": "schema",
+      "ok": true
+    },
+    {
+      "id": "E7",
+      "at": "2026-12-29T03:23:48Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "orders",
+        "since": "2026-12-29T03:21:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E8",
+      "at": "2026-12-29T03:23:48Z",
+      "tool": "search_logs",
+      "args": {
+        "pattern": "ERROR|WARN",
+        "since": "2026-12-29T03:22:00Z",
+        "order": "newest",
+        "limit": 100
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E9",
+      "at": "2026-12-29T03:23:48Z",
+      "tool": "get_lineage",
+      "args": {
+        "name": "public.orders"
+      },
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-29T03:23:56Z",
+      "tool": "show_change",
+      "args": {
+        "change": "7f06251"
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E11",
+      "at": "2026-12-29T03:23:56Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT run_id, count(*) AS orders, count(amount) AS amounts_present, count(currency) AS currencies_present, min(amount) AS min_amount, max(amount) AS max_amount FROM public.orders WHERE run_id IN (497, 501) GROUP BY run_id ORDER BY run_id"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E12",
+      "at": "2026-12-29T03:23:56Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT at, db_user, command, statement FROM ops.ddl_audit WHERE at >= '2026-12-29T03:20:00Z' ORDER BY at DESC"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E13",
+      "at": "2026-12-29T03:23:56Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "shipments",
+        "since": "2026-12-29T03:22:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E14",
+      "at": "2026-12-29T03:23:56Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "delivery_dashboard",
+        "since": "2026-12-29T03:22:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E15",
+      "at": "2026-12-29T03:23:56Z",
+      "tool": "list_files",
+      "args": {},
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E16",
+      "at": "2026-12-29T03:23:56Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "since": "2026-12-29T03:23:00Z",
+        "limit": 20
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E17",
+      "at": "2026-12-29T03:24:05Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT o.run_id, count(*) AS orders, count(p.payment_id) AS paid_orders, count(s.shipment_id) AS shipped_orders FROM public.orders o LEFT JOIN public.payments p ON p.order_id = o.order_id LEFT JOIN public.shipments s ON s.payment_id = p.payment_id WHERE o.run_id IN (497, 501, 505) GROUP BY o.run_id ORDER BY o.run_id"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E18",
+      "at": "2026-12-29T03:24:05Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/shipments.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E19",
+      "at": "2026-12-29T03:24:05Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/delivery_dashboard.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E20",
+      "at": "2026-12-29T03:24:05Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E21",
+      "at": "2026-12-29T03:24:05Z",
+      "tool": "list_changes",
+      "args": {
+        "since": "2026-12-29T03:23:14Z",
+        "limit": 30
+      },
+      "kind": "change",
+      "ok": true
+    },
+    {
+      "id": "E22",
+      "at": "2026-12-29T03:24:05Z",
+      "tool": "search_logs",
+      "args": {
+        "service": "shipments",
+        "since": "2026-12-29T03:23:00Z",
+        "order": "newest",
+        "limit": 20
+      },
+      "kind": "logs",
+      "ok": true
+    },
+    {
+      "id": "E23",
+      "at": "2026-12-29T03:24:38Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py",
+        "start": 1,
+        "end": 200
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E24",
+      "at": "2026-12-29T03:24:38Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "since": "2026-12-29T03:20:00Z",
+        "limit": 40
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E25",
+      "at": "2026-12-29T03:24:43Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT o.run_id, count(*) AS orders, count(p.order_id) AS paid_orders, count(s.payment_id) AS shipped_orders FROM public.orders o LEFT JOIN public.payments p ON p.order_id = o.order_id LEFT JOIN public.shipments s ON s.payment_id = p.payment_id WHERE o.run_id >= 497 GROUP BY o.run_id ORDER BY o.run_id"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E26",
+      "at": "2026-12-29T03:24:43Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name IN ('amount', 'amout') ORDER BY column_name"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E27",
+      "at": "2026-12-29T03:24:43Z",
+      "tool": "read_file",
+      "args": {
+        "path": "config/platform.yaml",
+        "start": 1,
+        "end": 100
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E28",
+      "at": "2026-12-29T03:25:05Z",
+      "tool": "replay",
+      "args": {
+        "undo": "7f06251"
+      },
+      "kind": "replay",
+      "ok": true
+    },
+    {
+      "id": "E29",
+      "at": "2026-12-29T03:25:09Z",
+      "tool": "get_lineage",
+      "args": {},
+      "kind": "lineage",
+      "ok": true
+    },
+    {
+      "id": "E30",
+      "at": "2026-12-29T03:25:09Z",
+      "tool": "get_job_history",
+      "args": {
+        "job": "payments",
+        "limit": 6
+      },
+      "kind": "job_history",
+      "ok": true
+    },
+    {
+      "id": "E31",
+      "at": "2026-12-29T03:25:15Z",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/runbook.md"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E32",
+      "at": "2026-12-29T03:25:15Z",
+      "tool": "read_file",
+      "args": {
+        "path": "jobs/common.py"
+      },
+      "kind": "code",
+      "ok": true
+    },
+    {
+      "id": "E33",
+      "at": "2026-12-29T03:25:15Z",
+      "tool": "run_sql",
+      "args": {
+        "query": "SELECT (SELECT count(*) FROM public.orders o WHERE NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.order_id=o.order_id)) AS unpaid_orders, (SELECT count(*) FROM public.payments p WHERE NOT EXISTS (SELECT 1 FROM public.shipments s WHERE s.payment_id=p.payment_id)) AS unshipped_payments, (SELECT count(*) FROM (SELECT order_id FROM public.payments GROUP BY order_id HAVING count(*) > 1) d) AS duplicated_payment_orders;"
+      },
+      "kind": "data",
+      "ok": true
+    },
+    {
+      "id": "E34",
+      "at": "2026-12-29T03:26:18Z",
+      "tool": "fix_test",
+      "args": {
+        "changes": 2
+      },
+      "kind": "replay",
+      "ok": true
+    }
+  ],
+  "usage": {
+    "model": "openai/gpt-6.1-terra",
+    "served_model": "gpt-6.1-terra",
+    "reasoning_effort": null,
+    "model_calls": 14,
+    "input_tokens": 116533,
+    "cached_input_tokens": 84539,
+    "output_tokens": 7511,
+    "reasoning_tokens": 1161,
+    "total_tokens": 124044,
+    "tool_calls": 22,
+    "doubter_tool_calls": 5,
+    "planner_tool_calls": 5,
+    "seconds": 168.9,
+    "limits": {
+      "tool_calls": 40,
+      "doubter_tool_calls": 10,
+      "rounds": 3,
+      "total_tokens": 600000,
+      "model_turns": 40,
+      "seconds": 600,
+      "evidence_chars": 6000,
+      "sql_rows": 40,
+      "submit_attempts": 4
+    }
+  },
+  "package": {
+    "sha256": "61f01225388a9060c05c22627f06744220e76ce797012c20f38e8a40113c5c56",
+    "ask": "All checks passed. Review the changes and decide.",
+    "checks": [
+      {
+        "text": "Every quote was found in the evidence",
+        "passed": true,
+        "detail": "1 attempt(s)"
+      },
+      {
+        "text": "The doubter could not disprove the cause",
+        "passed": true,
+        "detail": "survived"
+      },
+      {
+        "text": "The replay confirmed the cause",
+        "passed": true,
+        "detail": "confirmed"
+      },
+      {
+        "text": "Confidence is 75% or more",
+        "passed": true,
+        "detail": "95%"
+      },
+      {
+        "text": "Risks, impact, validation and rollback are all there",
+        "passed": true,
+        "detail": "checked by code"
+      },
+      {
+        "text": "The fix worked on a private copy",
+        "passed": true,
+        "detail": "works"
+      },
+      {
+        "text": "The rollback worked on a private copy",
+        "passed": true,
+        "detail": "restored"
+      },
+      {
+        "text": "The validation queries passed on the copy",
+        "passed": true,
+        "detail": "1 of 1"
+      }
+    ],
+    "files": [
+      "fix.patch",
+      "package.json",
+      "package.md",
+      "rollback.patch"
+    ]
+  }
+}

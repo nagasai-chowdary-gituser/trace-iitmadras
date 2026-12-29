@@ -9,7 +9,7 @@ What AI, services, data and third-party software this project uses. [Back to the
 | Model | OpenAI `gpt-6.1-terra`, through the OpenAI Responses API |
 | Used for | The investigator, the doubter and the planner |
 | Not used for | Watching, checking quotes, calculating confidence, replaying changes, testing repairs, rating risk, building approval packages. These are normal code |
-| Access | The OpenAI API directly on 23 December 2026, and AICredits (aicredits.in), a reseller with a compatible API, on 24 December 2026 |
+| Access | The OpenAI API directly on 23 December 2026, and AICredits (aicredits.in), a reseller with a compatible API, on 24 and 29 December 2026 |
 | Data sent | Tool results from the generated demo company or the example bundles, after secrets and personal data are masked. No real person's or company's data |
 | Limits per incident | 40 tool calls, 10 more for the doubter, 8 more for the planner, 600,000 tokens, 10 minutes |
 
@@ -17,12 +17,14 @@ What AI, services, data and third-party software this project uses. [Back to the
 
 | | Investigations | Tokens |
 |---|---|---|
-| Published in [reasoning-traces](../reasoning-traces/README.md) | 15 | 1,563,880 |
-| All runs still on the development computer, including tests that failed | 55 | 4,675,763 |
+| Level 1, published in [reasoning-traces](../reasoning-traces/README.md) | 15 | 1,563,880 |
+| Level 2, published in [reasoning-traces/level-2](../reasoning-traces/level-2/README.md) | 5 | 714,829 |
+| Level 2, two runs stopped by the API key's spending limit | 2 | 31,898 |
+| Level 1, all runs still on the development computer, including tests that failed | 55 | 4,675,763 |
 
-The second row does not include every run: the final five bundle tests ran in another folder, and older reports may have been overwritten. Of its tokens, 4,429,311 were input, 3,362,601 of them cached, and 246,452 were output.
+The last row does not include every run: the final five bundle tests ran in another folder, and older reports may have been overwritten. Of its tokens, 4,429,311 were input, 3,362,601 of them cached, and 246,452 were output.
 
-One live investigation costs about 6 to 7 US cents. This is our estimate from the token counts and OpenAI's prices in December 2026. Each trace has a `usage.json` with the model that answered, the tokens, the tool calls and the time.
+One live investigation costs about 6 to 7 US cents, or about 8 to 10 with the repair. This is our estimate from the token counts and OpenAI's prices in December 2026. Each trace has a `usage.json` with the model that answered, the tokens, the tool calls and the time.
 
 ## AI used to build the project
 

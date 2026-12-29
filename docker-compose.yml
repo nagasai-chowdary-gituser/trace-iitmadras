@@ -81,7 +81,7 @@ services:
     environment:
       DB_HOST: 127.0.0.1
       DB_NAME: replica
-      DB_ADMIN_USER: replica_admin
+      DB_ADMIN_USER: platform_admin  # the same name as on the platform, but another database server
       DB_ADMIN_PASSWORD: unused
       DB_SERVICE_PASSWORD: unused
       AGENT_DB_PASSWORD: unused

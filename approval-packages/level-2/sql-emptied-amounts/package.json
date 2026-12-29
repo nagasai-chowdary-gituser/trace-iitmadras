@@ -1,0 +1,262 @@
+{
+  "id": "public-payments-20261229-031844",
+  "written_at": "2026-12-29T03:21:56Z",
+  "ask": "Review with care: 2 of 8 checks did not pass. Look at these first: The replay confirmed the cause; Confidence is 75% or more.",
+  "checks": [
+    {
+      "text": "Every quote was found in the evidence",
+      "passed": true,
+      "detail": "1 attempt(s)"
+    },
+    {
+      "text": "The doubter could not disprove the cause",
+      "passed": true,
+      "detail": "survived"
+    },
+    {
+      "text": "The replay confirmed the cause",
+      "passed": false,
+      "detail": "not reproduced"
+    },
+    {
+      "text": "Confidence is 75% or more",
+      "passed": false,
+      "detail": "74%"
+    },
+    {
+      "text": "Risks, impact, validation and rollback are all there",
+      "passed": true,
+      "detail": "checked by code"
+    },
+    {
+      "text": "The fix worked on a private copy",
+      "passed": true,
+      "detail": "works"
+    },
+    {
+      "text": "The rollback worked on a private copy",
+      "passed": true,
+      "detail": "restored"
+    },
+    {
+      "text": "The validation queries passed on the copy",
+      "passed": true,
+      "detail": "2 of 2"
+    }
+  ],
+  "applied": false,
+  "base": "07adccab38911eed140327483e1d1ebe888529a6",
+  "risk": {
+    "level": "medium",
+    "facts": [
+      "Sandbox test of the fix: works",
+      "Sandbox test of the rollback: restored",
+      "It changes the table structure",
+      "It changes stored rows",
+      "It has a manual step that could not be tested",
+      "Downstream of the changed parts: delivery_dashboard, public.delivery_dashboard, public.shipments, shipments"
+    ]
+  },
+  "plan": {
+    "summary": "Restore empty payment amounts from their retained shipment values, after backing up the affected rows and checking that shipment and order values agree. Do not rerun payments or shipments.",
+    "why_this_way": "Shipments copied their insured values directly from payment amounts before the update, and all 4,949 affected values agree with their orders. Rerunning payment jobs would not restore the existing amounts and could create unnecessary external activity.",
+    "changes": [
+      {
+        "kind": "manual_step",
+        "purpose": "Confirm the repair is authorized and the retained values are appropriate before writing.",
+        "component": "public.payments",
+        "path": null,
+        "old_text": null,
+        "new_text": null,
+        "statement": null,
+        "rollback": null,
+        "no_rollback_reason": null,
+        "instructions": "Confirm authorization with the incident owner and investigate the purpose of the update. Check that every empty payment amount has one matching order and shipment, with matching amounts, currency and region; compare with authoritative payment records where available. Stop and investigate any discrepancy before proceeding."
+      },
+      {
+        "kind": "run_sql",
+        "purpose": "Save the affected payment rows and the values proposed for restoration.",
+        "component": "public.payments",
+        "path": null,
+        "old_text": null,
+        "new_text": null,
+        "statement": "CREATE TABLE public.payments_null_amount_repair_backup AS SELECT p.*, s.insured_value AS restore_amount FROM public.payments p JOIN public.orders o ON o.order_id = p.order_id JOIN public.shipments s ON s.payment_id = p.payment_id WHERE p.amount IS NULL AND o.amount = s.insured_value AND p.currency = o.currency AND p.region = o.region AND p.region = s.region",
+        "rollback": "DROP TABLE public.payments_null_amount_repair_backup",
+        "no_rollback_reason": null,
+        "instructions": null
+      },
+      {
+        "kind": "run_sql",
+        "purpose": "Restore backed-up empty amounts, provided the current source records still agree.",
+        "component": "public.payments",
+        "path": null,
+        "old_text": null,
+        "new_text": null,
+        "statement": "UPDATE public.payments p SET amount = b.restore_amount FROM public.payments_null_amount_repair_backup b JOIN public.orders o ON o.order_id = b.order_id JOIN public.shipments s ON s.payment_id = b.payment_id WHERE p.payment_id = b.payment_id AND p.order_id = b.order_id AND p.amount IS NULL AND o.amount = b.restore_amount AND s.insured_value = b.restore_amount AND p.currency = o.currency AND p.region = o.region AND p.region = s.region",
+        "rollback": "UPDATE public.payments p SET amount = b.amount FROM public.payments_null_amount_repair_backup b WHERE p.payment_id = b.payment_id AND p.amount = b.restore_amount",
+        "no_rollback_reason": null,
+        "instructions": null
+      }
+    ],
+    "risks": [
+      {
+        "risk": "A concurrent change to a payment or its source records could cause a row to be skipped or a later legitimate amount to be overwritten on rollback.",
+        "likelihood": "low",
+        "effect": "high",
+        "reduced_by": "Coordinate a quiet repair window; recheck source agreement before the update and reconcile every backed-up row afterwards. Before rollback inspect rows changed since repair; the rollback only resets amounts still equal to the restored value."
+      },
+      {
+        "risk": "A matching order and shipment may not establish the payment provider's authoritative amount if another error affected both.",
+        "likelihood": "low",
+        "effect": "high",
+        "reduced_by": "Confirm authorization and compare against authoritative payment records where available; stop on discrepancies."
+      }
+    ],
+    "impact": {
+      "components": [
+        {
+          "component": "public.payments",
+          "effect": "Empty amounts are restored; other payment fields and nonempty amounts are not intentionally changed.",
+          "basis": "inferred",
+          "evidence": [
+            {
+              "id": "E15",
+              "quote": "2026-12-29T03:18:43Z | data_engineer | UPDATE | UPDATE payments SET amount = NULL WHERE paid_at > now() - interval '1 day'"
+            }
+          ]
+        },
+        {
+          "component": "public.shipments",
+          "effect": "Existing insured values are used as the recovery source; shipment rows are not changed.",
+          "basis": "inferred",
+          "evidence": [
+            {
+              "id": "E41",
+              "quote": "jobs/shipments.py:23:             [(p[\"payment_id\"], p[\"region\"], p[\"declared_value\"],"
+            }
+          ]
+        },
+        {
+          "component": "delivery_dashboard",
+          "effect": "No dashboard rebuild is proposed; the observed dashboard run succeeded after the update.",
+          "basis": "inferred",
+          "evidence": []
+        }
+      ],
+      "while_applying": "The backup and update may briefly add database load or lock payment rows. Coordinate with running jobs and monitor them; no charges or shipments need to be recreated.",
+      "stored_data": "A new backup table retains copies of the selected payment rows and their proposed restored amounts. The update fills only still-empty amounts whose current order and shipment values agree; it does not delete rows."
+    },
+    "validation": [
+      {
+        "check": "Before the update, compare the backup count and sum of restore_amount with the incident measurement, and confirm no empty payment was omitted. On the incident platform expect 4,949 rows totaling 12,953,567.23; stop if the current figures or source agreement do not reconcile.",
+        "expected": "All empty payment rows are backed up, with agreeing source values; investigate any difference, including new data since diagnosis.",
+        "query": null
+      },
+      {
+        "check": "Check that no payment amount remains empty.",
+        "expected": "A single true.",
+        "query": "SELECT NOT EXISTS (SELECT 1 FROM public.payments WHERE amount IS NULL)"
+      },
+      {
+        "check": "Reconcile every backed-up row against its restored value, including any missing payment.",
+        "expected": "A single true; on the incident platform expect 4,949 backed-up rows restored, totaling 12,953,567.23.",
+        "query": "SELECT NOT EXISTS (SELECT 1 FROM public.payments_null_amount_repair_backup b LEFT JOIN public.payments p ON p.payment_id = b.payment_id WHERE p.payment_id IS NULL OR p.amount IS DISTINCT FROM b.restore_amount)"
+      },
+      {
+        "check": "Check the latest payment and shipment runs and the current null-rate alert after the repair.",
+        "expected": "Current runs succeed and the alert clears; old failed runs, if any, remain in history.",
+        "query": null
+      }
+    ],
+    "rollback": {
+      "when": "Stop and roll back if restored amounts fail reconciliation, source records are found unreliable, or the update causes unacceptable disruption.",
+      "steps": [
+        "Inspect payment changes since the repair and resolve any conflicting legitimate updates with the incident owner.",
+        "Run the update's rollback statement to restore the backed-up prior amounts for rows still equal to the restored values; inspect any skipped rows separately.",
+        "Once the rollback is reconciled and the backup is no longer needed, run the backup table's rollback statement to drop it."
+      ],
+      "limits": "Rollback makes the affected amounts empty again and does not reverse external actions or recover legitimate changes overwritten after the repair. The conditional rollback deliberately skips values changed since restoration."
+    },
+    "unknowns": [
+      "The purpose and authorization of the original update are not established.",
+      "A saved pre-update payment snapshot and exact contemporaneous null-rate sample are unavailable; confirm against the payment provider where possible.",
+      "Separately consider safeguards for broad payment updates after the incident; access changes are outside this repair."
+    ],
+    "evidence": [
+      {
+        "id": "E15",
+        "quote": "2026-12-29T03:18:43Z | data_engineer | UPDATE | UPDATE payments SET amount = NULL WHERE paid_at > now() - interval '1 day'"
+      },
+      {
+        "id": "E26",
+        "quote": "4949 | 4949 | 4949 | 4949 | 0"
+      },
+      {
+        "id": "E41",
+        "quote": "jobs/shipments.py:12:             \"SELECT p.payment_id, p.region, p.amount AS declared_value FROM payments p \""
+      },
+      {
+        "id": "E41",
+        "quote": "jobs/shipments.py:23:             [(p[\"payment_id\"], p[\"region\"], p[\"declared_value\"],"
+      },
+      {
+        "id": "E40",
+        "quote": "shipments | shipments_payment_id_key | UNIQUE (payment_id)"
+      },
+      {
+        "id": "E44",
+        "quote": "4949 | 12953567.23"
+      }
+    ]
+  },
+  "test": {
+    "outcome": "works",
+    "comparison": [
+      {
+        "what": "public.payments.amount: empty values in new rows",
+        "healthy": "0%",
+        "problem": "49%",
+        "fixed": "0%",
+        "ok": true
+      }
+    ],
+    "left_behind": [],
+    "new_problems": [],
+    "checks": [
+      {
+        "before": "False",
+        "after": "True",
+        "passed": true,
+        "check": "Check that no payment amount remains empty."
+      },
+      {
+        "before": "error: relation \"public.payments_null_amount_repair_backup\" does not exist",
+        "after": "True",
+        "passed": true,
+        "check": "Reconcile every backed-up row against its restored value, including any missing payment."
+      }
+    ],
+    "rollback": {
+      "outcome": "restored",
+      "not_restored": [],
+      "data_not_restored": []
+    },
+    "rows_changed": [
+      {
+        "purpose": "Save the affected payment rows and the values proposed for restoration.",
+        "rows": 70
+      },
+      {
+        "purpose": "Restore backed-up empty amounts, provided the current source records still agree.",
+        "rows": 70
+      }
+    ],
+    "evidence_id": "E46"
+  },
+  "reach": [
+    "delivery_dashboard",
+    "public.delivery_dashboard",
+    "public.shipments",
+    "shipments"
+  ]
+}

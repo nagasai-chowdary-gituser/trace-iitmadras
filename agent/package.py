@@ -43,7 +43,7 @@ def gates(r):
     undone = test.get("rollback")
     passed = sum(c["passed"] for c in checks)
     return [
-        ("Every quote was found in the evidence", bool(r["evidence_check"]["passed"]), f"{r['evidence_check']['attempts']} attempt(s)"),
+        ("Every quote was found in the evidence", bool(r["evidence_check"]["passed"]), f"accepted at attempt {r['evidence_check']['attempts']}"),
         ("The doubter could not disprove the cause", (r["doubter"] or {}).get("outcome") == "survived", (r["doubter"] or {}).get("outcome", "not run")),
         ("The replay confirmed the cause", r["replay"]["outcome"] == "confirmed", r["replay"]["outcome"]),
         (f"Confidence is {ENOUGH:.0%} or more", r["confidence"]["score"] >= ENOUGH, f"{r['confidence']['score']:.0%}"),
@@ -94,6 +94,7 @@ def markdown(r, checks, ask):
     if test["comparison"]:
         out += ["", "Measured on a private, throwaway copy with its own data, never on the platform.", "", "| Measure | Healthy | With the problem | With the fix |", "|---|---|---|---|",
                 *(f"| {cell(x['what'])} | {cell(x['healthy'])} | {cell(x['problem'])} | {cell(x['fixed'])} |" for x in test["comparison"])]
+    out += ["", *(f"- Rows changed in the copy: {x['rows']}. {one_line(x['purpose'])}" for x in test["rows_changed"])] if test.get("rows_changed") else []
     out += ["", *(f"- Left behind: {one_line(x)}" for x in test["left_behind"])] if test.get("left_behind") else []
     if test.get("rollback"):
         lost = test["rollback"]["not_restored"] + [f"stored rows in {t}" for t in test["rollback"]["data_not_restored"]]

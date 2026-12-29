@@ -1,0 +1,274 @@
+{
+  "id": "public-payments-20261229-025605",
+  "written_at": "2026-12-29T03:00:20Z",
+  "ask": "Review with care: 5 of 8 checks did not pass. Look at these first: The replay confirmed the cause; Confidence is 75% or more; The fix worked on a private copy; The rollback worked on a private copy; The validation queries passed on the copy.",
+  "checks": [
+    {
+      "text": "Every quote was found in the evidence",
+      "passed": true,
+      "detail": "1 attempt(s)"
+    },
+    {
+      "text": "The doubter could not disprove the cause",
+      "passed": true,
+      "detail": "survived"
+    },
+    {
+      "text": "The replay confirmed the cause",
+      "passed": false,
+      "detail": "not reproduced"
+    },
+    {
+      "text": "Confidence is 75% or more",
+      "passed": false,
+      "detail": "74%"
+    },
+    {
+      "text": "Risks, impact, validation and rollback are all there",
+      "passed": true,
+      "detail": "checked by code"
+    },
+    {
+      "text": "The fix worked on a private copy",
+      "passed": false,
+      "detail": "partly works"
+    },
+    {
+      "text": "The rollback worked on a private copy",
+      "passed": false,
+      "detail": "not fully restored"
+    },
+    {
+      "text": "The validation queries passed on the copy",
+      "passed": false,
+      "detail": "0 of 1"
+    }
+  ],
+  "applied": false,
+  "base": "2b23fada2d98b5af9b4adbee7e001d5e40f5da90",
+  "risk": {
+    "level": "high",
+    "facts": [
+      "Sandbox test of the fix: partly works",
+      "Sandbox test of the rollback: not fully restored",
+      "It changes the table structure",
+      "It changes access rights",
+      "It changes stored rows",
+      "Downstream of the changed parts: delivery_dashboard, public.delivery_dashboard, public.shipments, shipments"
+    ]
+  },
+  "plan": {
+    "summary": "As a durable administrator distinct from data_engineer, transfer payments ownership to the executing administrator, then restore the 4,962 amounts using matching order and pre-update shipment values. Save the affected rows before updating them.",
+    "why_this_way": "The account owns payments, so revoking UPDATE alone would not remove its owner rights. CURRENT_USER avoids depending on an administrator role name that is absent in the sandbox. Orders and pre-update shipments agree on the recovery values; an independently verified payment backup or provider record would be preferable but has not been established.",
+    "changes": [
+      {
+        "kind": "run_sql",
+        "purpose": "Remove the engineer account's owner-level write access to payments. Execute as a durable privileged administrator other than data_engineer.",
+        "component": "public.payments",
+        "path": null,
+        "old_text": null,
+        "new_text": null,
+        "statement": "ALTER TABLE public.payments OWNER TO CURRENT_USER",
+        "rollback": "ALTER TABLE public.payments OWNER TO data_engineer",
+        "no_rollback_reason": null,
+        "instructions": null
+      },
+      {
+        "kind": "run_sql",
+        "purpose": "Retain read access for the engineer without restoring write access.",
+        "component": "public.payments",
+        "path": null,
+        "old_text": null,
+        "new_text": null,
+        "statement": "GRANT SELECT ON public.payments TO data_engineer",
+        "rollback": "REVOKE SELECT ON public.payments FROM data_engineer",
+        "no_rollback_reason": null,
+        "instructions": null
+      },
+      {
+        "kind": "run_sql",
+        "purpose": "Save incident-window null payments and matching recovery evidence before modifying stored rows.",
+        "component": "public.payments",
+        "path": null,
+        "old_text": null,
+        "new_text": null,
+        "statement": "CREATE TABLE public.payments_20261229_null_repair_backup AS SELECT p.*, o.amount AS recovery_order_amount, o.currency AS recovery_order_currency, s.insured_value AS recovery_insured_value, s.shipped_at AS recovery_shipped_at FROM public.payments p LEFT JOIN public.orders o ON o.order_id = p.order_id LEFT JOIN public.shipments s ON s.payment_id = p.payment_id WHERE p.amount IS NULL AND p.paid_at > TIMESTAMPTZ '2026-12-28 02:56:04+00' AND p.paid_at <= TIMESTAMPTZ '2026-12-29 02:56:04+00'",
+        "rollback": "DROP TABLE public.payments_20261229_null_repair_backup",
+        "no_rollback_reason": null,
+        "instructions": null
+      },
+      {
+        "kind": "run_sql",
+        "purpose": "Restore only if all 4,962 saved rows have matching order and pre-update shipment values; do not overwrite a payment already corrected.",
+        "component": "public.payments",
+        "path": null,
+        "old_text": null,
+        "new_text": null,
+        "statement": "UPDATE public.payments p SET amount = b.recovery_order_amount FROM public.payments_20261229_null_repair_backup b WHERE p.payment_id = b.payment_id AND p.amount IS NULL AND (SELECT count(*) FROM public.payments_20261229_null_repair_backup) = 4962 AND NOT EXISTS (SELECT 1 FROM public.payments_20261229_null_repair_backup x WHERE x.recovery_order_amount IS NULL OR x.recovery_order_currency IS DISTINCT FROM x.currency OR x.recovery_insured_value IS DISTINCT FROM x.recovery_order_amount OR x.recovery_shipped_at IS NULL OR x.recovery_shipped_at > TIMESTAMPTZ '2026-12-29 02:56:04+00')",
+        "rollback": "UPDATE public.payments p SET amount = b.amount FROM public.payments_20261229_null_repair_backup b WHERE p.payment_id = b.payment_id AND p.amount = b.recovery_order_amount",
+        "no_rollback_reason": null,
+        "instructions": null
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Matching order and shipment amounts may not equal the actual provider charge, despite agreeing with each other.",
+        "likelihood": "low",
+        "effect": "high",
+        "reduced_by": "Reconcile restored amounts with a verified pre-update backup or provider records; investigate discrepancies rather than overwriting automatically."
+      },
+      {
+        "risk": "Changing ownership could interrupt an undocumented administrative workflow or affect access to the owned payment sequence.",
+        "likelihood": "medium",
+        "effect": "medium",
+        "reduced_by": "Execute as a durable privileged administrator distinct from data_engineer, check service grants and run a normal payment and shipment cycle."
+      },
+      {
+        "risk": "A concurrent correction could make the saved snapshot stale or be reverted by a later rollback.",
+        "likelihood": "low",
+        "effect": "medium",
+        "reduced_by": "Coordinate the repair, inspect backup and update counts, and review later corrections before rollback."
+      }
+    ],
+    "impact": {
+      "components": [
+        {
+          "component": "public.payments",
+          "effect": "Owner-level write access changes and incident-window null amounts are restored from corroborated values; original affected rows are saved in a backup table.",
+          "basis": "inferred",
+          "evidence": []
+        },
+        {
+          "component": "payments",
+          "effect": "The service has SELECT and INSERT grants and should continue creating payments; check its next normal run after the ownership change.",
+          "basis": "inferred",
+          "evidence": []
+        },
+        {
+          "component": "public.shipments",
+          "effect": "All 4,962 affected payments already had shipments whose insured values matched their orders; no shipment rows need changing on that evidence.",
+          "basis": "observed",
+          "evidence": [
+            {
+              "id": "E21",
+              "quote": "4962 | 4962 | 0 | 4962 | 0"
+            }
+          ]
+        },
+        {
+          "component": "delivery_dashboard",
+          "effect": "The dashboard reads shipment insured values rather than payment amounts, so this repair does not change its stored snapshots.",
+          "basis": "inferred",
+          "evidence": []
+        }
+      ],
+      "while_applying": "The ownership change and update may briefly lock payments; coordinate with payment and shipment jobs. The engineer retains read access but loses direct write and ownership rights.",
+      "stored_data": "A new backup table stores affected payment rows and corroborating values. The update fills only still-null amounts; shipments and dashboard snapshots are not changed."
+    },
+    "validation": [
+      {
+        "check": "Before applying, confirm the executing database user is a durable privileged administrator, is not data_engineer, and can transfer ownership. Keep the same administrator for all changes.",
+        "expected": "The selected administrator can carry out and reverse the changes without relying on an ephemeral or engineer account.",
+        "query": null
+      },
+      {
+        "check": "Before the update, inspect the backup count and each saved order value, currency, shipment value and shipment time; stop if there are not exactly 4,962 corroborated rows.",
+        "expected": "Exactly 4,962 rows, each with matching non-null order and pre-update shipment values and matching payment/order currency.",
+        "query": null
+      },
+      {
+        "check": "After the update, check the preserved rows, current values, owner and direct engineer update privilege.",
+        "expected": "One true. A false result requires investigation, not a broader automatic update.",
+        "query": "SELECT (SELECT count(*) = 4962 FROM public.payments_20261229_null_repair_backup) AND NOT EXISTS (SELECT 1 FROM public.payments_20261229_null_repair_backup b LEFT JOIN public.payments p ON p.payment_id = b.payment_id WHERE p.payment_id IS NULL OR b.recovery_order_amount IS NULL OR b.recovery_order_currency IS DISTINCT FROM b.currency OR b.recovery_insured_value IS DISTINCT FROM b.recovery_order_amount OR b.recovery_shipped_at IS NULL OR b.recovery_shipped_at > TIMESTAMPTZ '2026-12-29 02:56:04+00' OR p.amount IS DISTINCT FROM b.recovery_order_amount) AND NOT has_table_privilege('data_engineer', 'public.payments', 'UPDATE') AND (SELECT pg_get_userbyid(relowner) <> 'data_engineer' FROM pg_class WHERE oid = 'public.payments'::regclass)"
+      },
+      {
+        "check": "Check the next normal payment and shipment runs and reconcile restored payments against a verified pre-update backup or the provider.",
+        "expected": "Both jobs succeed, no affected amounts remain null, and provider or backup amounts agree; investigate any mismatch.",
+        "query": null
+      }
+    ],
+    "rollback": {
+      "when": "Roll back if restored amounts are shown to be wrong or the ownership change breaks a required workflow that cannot be promptly corrected.",
+      "steps": [
+        "Stop and review later payment corrections before reverting amounts; use the saved backup to restore old values only where the current value still equals the recovery value.",
+        "After verifying the data rollback, drop the repair backup table only when it is no longer needed.",
+        "Revoke the added engineer SELECT grant and transfer payments ownership back to data_engineer; recheck service and sequence access."
+      ],
+      "limits": "The old affected amounts were already NULL, so rollback reintroduces the incident rather than recovering original values. The guarded rollback cannot distinguish a later correction that happens to equal the restored value, and dropping the backup removes the saved evidence."
+    },
+    "unknowns": [
+      "The reason for the direct update and the provenance of its audit entry remain unverified; the documented DDL event trigger would not normally audit UPDATE.",
+      "No independent pre-update payment backup or provider reconciliation has been verified.",
+      "Undocumented dependencies on data_engineer ownership and administrative writes have not been assessed.",
+      "The intended durable administrator must be selected before execution; the sandbox does not have the production role named platform_admin."
+    ],
+    "evidence": [
+      {
+        "id": "E19",
+        "quote": "2026-12-29T02:56:04Z | data_engineer | UPDATE | UPDATE payments SET amount = NULL WHERE paid_at > now() - interval '1 day'"
+      },
+      {
+        "id": "E7",
+        "quote": "database.log:1: 2026-12-29T02:56:04Z INFO database data_engineer ran UPDATE, 4962 rows"
+      },
+      {
+        "id": "E21",
+        "quote": "4962 | 4962 | 0 | 4962 | 0"
+      },
+      {
+        "id": "E39",
+        "quote": "2026-12-29T02:58:12Z | 4962 | 4962 | 4962"
+      },
+      {
+        "id": "E41",
+        "quote": "public | payments | r | data_engineer"
+      },
+      {
+        "id": "E42",
+        "quote": "db/migrations/003_access.sql:6: GRANT SELECT, INSERT ON payments TO svc_payments;"
+      },
+      {
+        "id": "E45",
+        "quote": "platform_admin | True | True"
+      }
+    ]
+  },
+  "test": {
+    "outcome": "partly works",
+    "comparison": [
+      {
+        "what": "public.payments.amount: empty values in new rows",
+        "healthy": "0%",
+        "problem": "51%",
+        "fixed": "0%",
+        "ok": true
+      }
+    ],
+    "left_behind": [
+      "public.payments.amount: 35% of all stored rows are still empty"
+    ],
+    "new_problems": [],
+    "checks": [
+      {
+        "before": "error: relation \"public.payments_20261229_null_repair_backup\" does not exist",
+        "after": "False",
+        "passed": false,
+        "check": "After the update, check the preserved rows, current values, owner and direct engineer update privilege."
+      }
+    ],
+    "rollback": {
+      "outcome": "not fully restored",
+      "not_restored": [
+        "access payments"
+      ],
+      "data_not_restored": []
+    },
+    "evidence_id": "E46"
+  },
+  "reach": [
+    "delivery_dashboard",
+    "public.delivery_dashboard",
+    "public.shipments",
+    "shipments"
+  ]
+}

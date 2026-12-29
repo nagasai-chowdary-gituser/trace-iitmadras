@@ -254,11 +254,14 @@ class Planner:
             tested = replay.judge_fix(raw, inv._focus())
             for v, c in zip(queries, tested["checks"]):
                 c["check"] = v["check"]
+            statements = [c for c in parts if c["kind"] == "run_sql"]
+            tested["rows_changed"] = [{"purpose": c["purpose"], "rows": n} for c, n in zip(statements, raw.get("rows_changed") or []) if n is not None]
         except Exception as exc:
             tested = {"outcome": "not tested: the sandbox could not carry it out", "comparison": [], "error": inv.masker.text(exc)[:300]}
         table = "\n".join([f"outcome: {tested['outcome']}", *([f"error: {tested['error']}"] if tested.get("error") else []), "what | healthy | with the problem | with the fix",
                            *(f"{r['what']} | {r['healthy']} | {r['problem']} | {r['fixed']}" for r in tested["comparison"]),
                            *(f"left behind: {x}" for x in tested.get("left_behind", [])),
+                           *(f"rows changed in the copy: {c['rows']} by: {c['purpose']}" for c in tested.get("rows_changed", [])),
                            *(f"validation: {c['check']} | before the fix {c['before']} | after the fix {c['after']}" for c in tested.get("checks", [])),
                            *([f"rollback: {tested['rollback']['outcome']} {', '.join(tested['rollback']['not_restored'])}"] if tested.get("rollback") else [])])
         tested["evidence_id"] = inv.evidence.add("fix_test", {"changes": len(parts)}, "replay", table)["id"]

@@ -1,0 +1,30 @@
+--- a/jobs/payments.py
++++ b/jobs/payments.py
+@@ -20,7 +20,7 @@
+ 
+ 
+ def to_payment(order):
+-    amount = order["amout"]
++    amount = order.get("amount")
+     return {
+         "order_id": order["order_id"],
+         "region": order["region"],
+--- /dev/null
++++ b/tests/test_payments.py
+@@ -0,0 +1,16 @@
++import unittest
++from decimal import Decimal
++
++from jobs.payments import to_payment
++
++
++class PaymentMappingTest(unittest.TestCase):
++    def test_maps_order_amount(self):
++        order = {"order_id": 1, "region": "north", "amount": Decimal("12.34"), "currency": "USD"}
++        self.assertEqual(to_payment(order), {
++            "order_id": 1, "region": "north", "amount": 12.34, "currency": "USD"
++        })
++
++
++if __name__ == "__main__":
++    unittest.main()

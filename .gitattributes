@@ -2,3 +2,5 @@
 *.png binary
 *.jpg binary
 *.ico binary
+approval-packages/level-2/** -text
+reasoning-traces/level-2/** -text

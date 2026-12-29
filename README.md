@@ -198,7 +198,7 @@ docker compose --profile test build
 docker compose run --rm tests
 ```
 
-The tests use no API calls. They cover read-only access, folder separation, masking, prompt injection in a log, false alarms, missing bundle files, the tool limit, the evidence and timeline checks, the watcher, every required part of the recommendation, the risk rating, and the approval gate.
+The platform must be running, because some tests check the live database. The tests use no API calls. They cover read-only access, folder separation, masking, prompt injection in a log, false alarms, missing bundle files, the tool limit, the evidence and timeline checks, the watcher, every required part of the recommendation, the risk rating, and the approval gate.
 
 `python tests/fix_trials.py` gives the sandbox nine good and bad repairs written by hand and checks that code judges each one correctly. It needs the sandbox image, takes about a minute and uses no AI.
 
